@@ -119,31 +119,88 @@
   }
 
   // ---------- シャーレの操作 ----------
-  let drag = null;
+  // 1本指（マウス）: 道具を使う（🔍 なら移動）
+  // 2本指: ピンチで拡大縮小＋移動（どの道具でも）
+  const clampSpp = (v) => Math.min(Math.max(v, 0.012), (sim.L + 40) / 200);
+  const pointers = new Map();
+  let drag = null, pinch = null;
+
+  function startPinch() {
+    const [a, b] = [...pointers.values()];
+    const r = dish.getBoundingClientRect();
+    const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+    pinch = {
+      d0: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+      spp0: cam.spp,
+      // 指の中心にあるワールド座標（ここが指の下に留まるように動かす）
+      wx: cam.x + (cx - r.left - r.width / 2) * cam.spp,
+      wy: cam.y + (cy - r.top - r.height / 2) * cam.spp,
+    };
+  }
+
   dish.addEventListener('pointerdown', (ev) => {
     dish.setPointerCapture(ev.pointerId);
-    drag = { x: ev.clientX, y: ev.clientY, lastApply: 0 };
-    applyTool(ev, true);
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pointers.size === 1) {
+      drag = { x: ev.clientX, y: ev.clientY, lastApply: 0, pending: 0 };
+      if (ev.pointerType === 'touch' && tool !== 'look') {
+        // タッチでは少し待つ：すぐ2本目の指が来たらピンチなので、薬や栄養をまかない
+        const at = { clientX: ev.clientX, clientY: ev.clientY };
+        drag.pending = setTimeout(() => { if (drag) { drag.pending = 0; applyTool(at, true); } }, 90);
+      } else {
+        applyTool(ev, true);
+      }
+    } else if (pointers.size === 2) {
+      if (drag) clearTimeout(drag.pending);
+      drag = null; // 筆やドラッグ移動は中断してピンチに切り替える
+      startPinch();
+    }
   });
   dish.addEventListener('pointermove', (ev) => {
+    if (!pointers.has(ev.pointerId)) return;
+    pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (pinch && pointers.size >= 2) {
+      const [a, b] = [...pointers.values()];
+      const r = dish.getBoundingClientRect();
+      const cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+      cam.spp = clampSpp(pinch.spp0 * pinch.d0 / (Math.hypot(a.x - b.x, a.y - b.y) || 1));
+      cam.x = pinch.wx - (cx - r.left - r.width / 2) * cam.spp;
+      cam.y = pinch.wy - (cy - r.top - r.height / 2) * cam.spp;
+      setFollow(null);
+      return;
+    }
     if (!drag) return;
     if (tool === 'look') {
       cam.x -= (ev.clientX - drag.x) * cam.spp;
       cam.y -= (ev.clientY - drag.y) * cam.spp;
       drag.x = ev.clientX; drag.y = ev.clientY;
       setFollow(null);
-    } else {
+    } else if (!drag.pending) {
       applyTool(ev, false);
     }
   });
-  const endDrag = () => { drag = null; };
-  dish.addEventListener('pointerup', endDrag);
-  dish.addEventListener('pointercancel', endDrag);
+  const endPointer = (ev) => {
+    pointers.delete(ev.pointerId);
+    if (pointers.size >= 2) { startPinch(); return; }
+    if (pinch) {
+      pinch = null;
+      // ピンチの後に残った指では、🔍 のときだけ移動を続ける（勝手に薬をまかない）
+      const rest = [...pointers.values()][0];
+      drag = rest && tool === 'look' ? { x: rest.x, y: rest.y, lastApply: 0 } : null;
+      return;
+    }
+    if (pointers.size === 0) {
+      // すぐ指を離した「タップ」は待たずにその場で適用する
+      if (drag && drag.pending) { clearTimeout(drag.pending); drag.pending = 0; applyTool(ev, true); }
+      drag = null;
+    }
+  };
+  dish.addEventListener('pointerup', endPointer);
+  dish.addEventListener('pointercancel', endPointer);
   dish.addEventListener('wheel', (ev) => {
     ev.preventDefault();
     const before = toWorld(ev);
-    const f = Math.exp(ev.deltaY * 0.0015);
-    cam.spp = Math.min(Math.max(cam.spp * f, 0.012), (sim.L + 40) / 200);
+    cam.spp = clampSpp(cam.spp * Math.exp(ev.deltaY * 0.0015));
     const after = toWorld(ev);
     cam.x += before.x - after.x;
     cam.y += before.y - after.y;
@@ -373,8 +430,59 @@
       }
     }
   } catch (e) { /* 保存できない環境では無視 */ }
+  const saveTabOrder = () => {
+    try {
+      localStorage.setItem(TAB_KEY, JSON.stringify([...tabsEl.querySelectorAll('[data-tab]')].map((b) => b.dataset.tab)));
+    } catch (e) { /* 保存できない環境では無視 */ }
+  };
+  const moveTabTo = (tab, over, clientX) => {
+    if (!over || over === tab) return;
+    const r = over.getBoundingClientRect();
+    tabsEl.insertBefore(tab, clientX < r.left + r.width / 2 ? over : over.nextSibling);
+  };
+
+  // スマホ: 長押ししてから横に動かすと並び替え（マウスは下の HTML5 ドラッグ＆ドロップ）
+  let lastPointerType = 'mouse', touchTab = null, pressTimer = null, pressStart = null, swallowClick = false;
+  tabsEl.addEventListener('pointerdown', (ev) => {
+    lastPointerType = ev.pointerType;
+    if (ev.pointerType === 'mouse') return;
+    const b = ev.target.closest('[data-tab]');
+    if (!b) return;
+    pressStart = { x: ev.clientX, y: ev.clientY };
+    pressTimer = setTimeout(() => {
+      touchTab = b;
+      b.classList.add('dragging');
+      tabsEl.setPointerCapture(ev.pointerId);
+      if (navigator.vibrate) navigator.vibrate(15);
+    }, 380);
+  });
+  tabsEl.addEventListener('pointermove', (ev) => {
+    if (!touchTab) {
+      if (pressStart && Math.hypot(ev.clientX - pressStart.x, ev.clientY - pressStart.y) > 8) clearTimeout(pressTimer);
+      return;
+    }
+    ev.preventDefault();
+    const el = document.elementFromPoint(ev.clientX, pressStart.y);
+    moveTabTo(touchTab, el && el.closest('[data-tab]'), ev.clientX);
+  });
+  const endTouchTab = () => {
+    clearTimeout(pressTimer);
+    pressStart = null;
+    if (!touchTab) return;
+    touchTab.classList.remove('dragging');
+    touchTab = null;
+    swallowClick = true; // 並び替えの後の「タップ」でタブが切り替わらないように
+    setTimeout(() => { swallowClick = false; }, 50);
+    saveTabOrder();
+  };
+  tabsEl.addEventListener('pointerup', endTouchTab);
+  tabsEl.addEventListener('pointercancel', endTouchTab);
+  tabsEl.addEventListener('click', (ev) => { if (swallowClick) { ev.stopPropagation(); ev.preventDefault(); } }, true);
+  tabsEl.addEventListener('contextmenu', (ev) => { if (lastPointerType !== 'mouse') ev.preventDefault(); });
+
   let dragTab = null;
   tabsEl.addEventListener('dragstart', (ev) => {
+    if (lastPointerType !== 'mouse') { ev.preventDefault(); return; } // タッチは長押しの方で扱う
     dragTab = ev.target.closest('[data-tab]');
     if (!dragTab) return;
     dragTab.classList.add('dragging');
@@ -384,18 +492,13 @@
   tabsEl.addEventListener('dragover', (ev) => {
     if (!dragTab) return;
     ev.preventDefault();
-    const over = ev.target.closest('[data-tab]');
-    if (!over || over === dragTab) return;
-    const r = over.getBoundingClientRect();
-    tabsEl.insertBefore(dragTab, ev.clientX < r.left + r.width / 2 ? over : over.nextSibling);
+    moveTabTo(dragTab, ev.target.closest('[data-tab]'), ev.clientX);
   });
   tabsEl.addEventListener('dragend', () => {
     if (!dragTab) return;
     dragTab.classList.remove('dragging');
     dragTab = null;
-    try {
-      localStorage.setItem(TAB_KEY, JSON.stringify([...tabsEl.querySelectorAll('[data-tab]')].map((b) => b.dataset.tab)));
-    } catch (e) { /* 保存できない環境では無視 */ }
+    saveTabOrder();
   });
 
   ui.comboTable.innerHTML = INTERACTIONS
