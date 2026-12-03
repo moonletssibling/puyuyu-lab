@@ -32,28 +32,61 @@
       this.onRange = onRange;
       this.rows = [];
       this.range = { mode: 'all' };
-      let drag = null;
+      // 1本指（マウス）: ドラッグで時間軸を移動、タップ（クリック）で選択
+      // 2本指: ピンチで時間軸を拡大縮小
+      const pointers = new Map();
+      let drag = null, pinch = null;
+      const fracAt = (clientX) => {
+        const r = canvas.getBoundingClientRect();
+        return Math.min(1, Math.max(0, ((clientX - r.left) * this.geom.dpr - this.geom.pad.l) / this.geom.pw));
+      };
       canvas.addEventListener('pointerdown', (ev) => {
         canvas.setPointerCapture(ev.pointerId);
-        drag = { x: ev.clientX, moved: false, view: this.view() };
+        pointers.set(ev.pointerId, ev.clientX);
+        if (pointers.size === 1) {
+          drag = { x: ev.clientX, moved: false, view: this.view() };
+        } else if (pointers.size === 2 && this.geom) {
+          drag = null;
+          const [a, b] = [...pointers.values()];
+          const v = this.view();
+          const frac = fracAt((a + b) / 2);
+          pinch = { d0: Math.abs(a - b) || 1, span0: v.t1 - v.t0, at: v.t0 + frac * (v.t1 - v.t0) };
+          this.tip.hidden = true;
+        }
       });
       canvas.addEventListener('pointermove', (ev) => {
-        if (!drag) { this.hover(ev); return; }
+        if (!pointers.has(ev.pointerId)) { if (ev.pointerType === 'mouse') this.hover(ev); return; }
+        pointers.set(ev.pointerId, ev.clientX);
+        if (pinch && pointers.size >= 2) {
+          const [a, b] = [...pointers.values()];
+          const span = Math.max(10, Math.min(this.sim.t || 1, pinch.span0 * pinch.d0 / (Math.abs(a - b) || 1)));
+          const frac = fracAt((a + b) / 2);
+          this.setManual(pinch.at - frac * span, pinch.at - frac * span + span);
+          return;
+        }
+        if (!drag) { if (ev.pointerType === 'mouse') this.hover(ev); return; }
         const dx = ev.clientX - drag.x;
-        if (Math.abs(dx) > 4) drag.moved = true;
+        if (Math.abs(dx) > 6) drag.moved = true;
         if (!drag.moved || !this.geom) return;
         const { t0, t1 } = drag.view;
         const dt = (-dx * this.geom.dpr / this.geom.pw) * (t1 - t0);
         this.setManual(t0 + dt, t1 + dt);
         this.tip.hidden = true;
       });
-      canvas.addEventListener('pointerup', (ev) => {
-        if (drag && !drag.moved) {
+      const end = (ev) => {
+        if (pointers.size === 1 && drag && !drag.moved && ev.type === 'pointerup') {
           const s = this.pick(ev);
           this.onSelect(s && s.id !== this.selected ? s.id : null);
+          // タッチではマウスオーバーが無いので、タップしたときに詳細を出す
+          if (ev.pointerType !== 'mouse' && s) this.hover(ev); else if (ev.pointerType !== 'mouse') this.tip.hidden = true;
         }
-        drag = null;
-      });
+        pointers.delete(ev.pointerId);
+        if (pointers.size < 2) pinch = null;
+        if (pointers.size === 0) drag = null;
+        else if (!pinch) drag = null; // ピンチ後に残った指ではドラッグしない
+      };
+      canvas.addEventListener('pointerup', end);
+      canvas.addEventListener('pointercancel', end);
       canvas.addEventListener('mouseleave', () => { this.tip.hidden = true; });
       canvas.addEventListener('dblclick', () => this.setRange('all'));
       canvas.addEventListener('wheel', (ev) => {
@@ -222,7 +255,7 @@
       const s = this.pick(ev);
       if (!s) { this.tip.hidden = true; return; }
       this.tip.innerHTML = window.PuyuTree.describe(this.sim, s) +
-        '<br><span class="muted">クリックで子孫を強調 ・ ホイールで拡大 ・ ドラッグで移動</span>';
+        '<br><span class="muted">クリック（タップ）で子孫を強調 ・ ホイール（ピンチ）で拡大 ・ ドラッグで移動</span>';
       this.tip.hidden = false;
       const box = this.canvas.parentElement.getBoundingClientRect();
       const x = ev.clientX - box.left + 12, y = ev.clientY - box.top + 12;
