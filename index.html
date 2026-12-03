@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>🥺 ぷゆゆ培養シミュレーター</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥺</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="bar">
+    <div class="brand">
+      <span class="mark">🥺</span>
+      <h1>ぷゆゆ培養シミュレーター</h1>
+      <span class="code">PUYUYU LAB</span>
+    </div>
+    <div class="transport">
+      <button id="playBtn" class="primary">&#x25B6;&#xFE0E; 培養開始</button>
+      <button id="resetBtn" class="icon" title="やり直す">↺</button>
+      <label class="inline">速度
+        <select id="speed">
+          <option value="10">1秒 = 10分</option>
+          <option value="30" selected>1秒 = 30分</option>
+          <option value="60">1秒 = 1時間</option>
+          <option value="120">1秒 = 2時間</option>
+          <option value="240">1秒 = 4時間</option>
+        </select>
+      </label>
+    </div>
+  </header>
+
+  <main>
+    <section class="dish-wrap">
+      <canvas id="dish" aria-label="シャーレの中のぷゆゆ"></canvas>
+      <div class="overlay top">
+        <div class="left">
+          <div class="phase" id="phase">誘導期</div>
+          <button class="chip" id="selChip" hidden></button>
+        </div>
+        <div class="right">
+          <div class="seg small">
+            <button id="fitColony" title="コロニーを追いかける">🎯 追跡</button>
+            <button id="fitDish" title="シャーレ全体を表示">⭕ 全体</button>
+            <button id="shotBtn" title="画像を保存">📷</button>
+          </div>
+          <div class="menu" id="shotMenu" hidden>
+            <button id="shotView">いま見えている部分を保存</button>
+            <button id="shotWhole">シャーレ全体を保存（高解像度）</button>
+          </div>
+        </div>
+      </div>
+      <div class="overlay bottom">
+        <div class="tools seg" role="toolbar" aria-label="道具">
+          <button data-tool="look" class="on" title="観察：ドラッグで移動、ホイールで拡大">🔍</button>
+          <button data-tool="plant" title="植える：クリックした場所に新しい勢力のぷゆゆを置く（勢力ごとに番号が付く）">🥺</button>
+          <span class="sep"></span>
+          <button data-tool="food" title="栄養をまく（クリック・ドラッグ）">🍬</button>
+          <button data-tool="0" title="殺🥺剤をまく（クリック・ドラッグ）">💊</button>
+          <button data-tool="1" title="静🥺剤をまく（クリック・ドラッグ）">🧊</button>
+          <button data-tool="2" title="溶🥺剤をまく（クリック・ドラッグ）">🧪</button>
+        </div>
+        <div class="tool-hint" id="toolHint"></div>
+      </div>
+      <div class="banner" id="banner" hidden>
+        <span id="bannerText"></span>
+        <button id="bannerClose" title="閉じる（🥺 を植えれば再開できます）">✕</button>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="stats">
+        <div class="stat"><span class="label">生存<i>ALIVE</i></span><span class="value" id="count">1</span></div>
+        <div class="stat"><span class="label">経過<i>ELAPSED</i></span><span class="value" id="time">0分</span></div>
+        <div class="stat"><span class="label">死亡<i>DEAD</i></span><span class="value" id="deaths">0</span></div>
+        <div class="stat"><span class="label">倍加時間<i>T<sub>d</sub></i></span><span class="value" id="measuredTd">—</span></div>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-head">
+          <h2>増殖曲線<i>GROWTH CURVE</i></h2>
+          <div class="seg small">
+            <button id="axisLog" class="on">対数</button>
+            <button id="axisLin">線形</button>
+          </div>
+        </div>
+        <canvas id="chart" aria-label="増殖曲線グラフ"></canvas>
+        <div class="legend" id="chartLegend"></div>
+      </div>
+
+      <nav class="tabs" role="tablist" id="tabs" title="ドラッグで並び替えできます">
+        <button data-tab="tree" class="on" draggable="true">🌳 系統樹</button>
+        <button data-tab="dose" draggable="true">💉 投与</button>
+        <button data-tab="map" draggable="true">🗺 分布 <span class="badge" id="pinCount" hidden></span></button>
+        <button data-tab="cond" draggable="true">⚙ 条件</button>
+        <button data-tab="about" draggable="true" title="しくみ">？</button>
+      </nav>
+
+      <div class="card panel" data-panel="tree">
+        <div class="card-head">
+          <div class="seg small" id="treeRange">
+            <button data-span="0" class="on">全期間</button>
+            <button data-span="2880">48h</button>
+            <button data-span="720">12h</button>
+            <button data-span="180">3h</button>
+          </div>
+          <button id="pinBtn" class="small" disabled title="系統樹で選んだ系統を「分布」タブに追加">📌 分布に追加</button>
+        </div>
+        <span class="summary" id="treeSummary"></span>
+        <div class="tree-box">
+          <canvas id="tree" aria-label="系統樹"></canvas>
+          <div class="tip" id="treeTip" hidden></div>
+        </div>
+        <div class="tiers" id="tierLegend" title="いちばん強い耐性（MIC の倍率）で表情が変わる"></div>
+      </div>
+
+      <div class="card panel" data-panel="map" hidden>
+        <div class="card-head">
+          <span class="summary">系統とその子孫がいる場所。色が濃いほど多い。</span>
+          <div class="row">
+            <button id="mapTop" class="small">上位の系統で埋める</button>
+            <button id="mapClear" class="small">全部外す</button>
+          </div>
+        </div>
+        <div class="mini-grid" id="miniGrid"></div>
+        <p class="hint" id="mapEmpty">系統樹で系統を選んで「📌 分布に追加」するか、「上位の系統で埋める」を押してください（最大6つ）。</p>
+      </div>
+
+      <div class="card panel" data-panel="dose" hidden>
+        <div class="seg wide" id="doseWhat">
+          <button data-what="food">🍬 栄養</button>
+          <button data-what="0" class="on">💊 殺🥺剤</button>
+          <button data-what="1">🧊 静🥺剤</button>
+          <button data-what="2">🧪 溶🥺剤</button>
+        </div>
+        <p class="desc" id="doseDesc"></p>
+        <div class="form">
+          <label>量 <output id="doseOut"></output>
+            <input type="range" id="doseAmt" min="-2" max="6" step="0.25" value="2">
+          </label>
+          <label>まき方
+            <select id="dosePattern">
+              <option value="all">全体</option>
+              <option value="left">左半分</option>
+              <option value="right">右半分</option>
+              <option value="top">上半分</option>
+              <option value="bottom">下半分</option>
+              <option value="quarter">左上 1/4</option>
+              <option value="rings">同心円（外ほど濃い）</option>
+              <option value="linear">直線（右ほど濃い）</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <button id="doseNow" class="primary">今すぐ投与</button>
+          <select id="doseEvery" aria-label="定期投与の間隔">
+            <option value="30">30分ごと</option>
+            <option value="60">1時間ごと</option>
+            <option value="180" selected>3時間ごと</option>
+            <option value="360">6時間ごと</option>
+            <option value="720">12時間ごと</option>
+          </select>
+          <button id="doseSchedule">＋ 定期投与</button>
+        </div>
+        <ul class="schedules" id="scheduleList"></ul>
+        <label class="check"><input type="checkbox" id="drugFixed"> 抗🥺物質を寒天に固定する（分解も拡散もしない）</label>
+        <p class="hint">シャーレ下の 🍬💊🧊🧪 を選ぶと、ここで決めた量を筆でまけます。</p>
+        <h3>組み合わせの効果</h3>
+        <table class="combo" id="comboTable"></table>
+      </div>
+
+      <div class="card panel" data-panel="cond" hidden>
+        <div class="form">
+          <label>倍加時間 <output id="tdOut"></output>
+            <input type="range" id="td" min="5" max="120" step="1" value="20">
+          </label>
+          <label>誘導期 <output id="lagOut"></output>
+            <input type="range" id="lag" min="0" max="180" step="5" value="30">
+          </label>
+          <label>分裂のばらつき <output id="cvOut"></output>
+            <input type="range" id="cv" min="0" max="0.5" step="0.01" value="0.15">
+          </label>
+          <label>変異率 <output id="mutOut"></output>
+            <input type="range" id="mut" min="-6" max="-1" step="0.5" value="-3.5">
+          </label>
+          <label>顔の右下の番号
+            <select id="labelMode">
+              <option value="strain">系統番号</option>
+              <option value="faction">勢力番号</option>
+              <option value="none">表示しない</option>
+            </select>
+          </label>
+          <label class="check"><input type="checkbox" id="showField" checked> 栄養と薬剤を色で見せる</label>
+        </div>
+        <fieldset class="danger">
+        <legend>⚠ シャーレの準備</legend>
+        <p class="warn">ここを変えると<b>シャーレを作り直します</b>。いまの培養はすべて失われます（変更前に確認します）。</p>
+        <div class="form">
+          <label>大きさ
+            <select id="size">
+              <option value="256">小（約5万匹）</option>
+              <option value="512" selected>中（約20万匹）</option>
+              <option value="1024">大（約80万匹）</option>
+            </select>
+          </label>
+          <label>培養方法
+            <select id="culture">
+              <option value="agar">寒天培地</option>
+              <option value="liquid">液体培養（かき混ぜる）</option>
+            </select>
+          </label>
+          <label>最初の栄養 <output id="nutOut"></output>
+            <input type="range" id="nut" min="0.2" max="4" step="0.1" value="1.6">
+          </label>
+        </div>
+        </fieldset>
+      </div>
+
+      <div class="card panel about" data-panel="about" hidden>
+        <ul>
+          <li><b>誘導期</b>：植えられたぷゆゆは新しい環境に慣れるまで分裂しない。</li>
+          <li><b>対数増殖期</b>：倍加時間ごとに数が2倍。対数軸のグラフでは直線になる。</li>
+          <li><b>定常期</b>：栄養が足りなくなる（Monod 式）か、場所がなくなると増えなくなる。</li>
+          <li><b>死滅期</b>：栄養が尽きると飢えて 😭 になり消える。死骸は少しだけ栄養に戻る。</li>
+          <li><b>💊 殺🥺剤</b>：分裂しようとしている🥺を殺す。休眠中や 🧊 で止まっている🥺には効きにくい。</li>
+          <li><b>🧊 静🥺剤</b>：分裂を止めるだけで殺さない。長持ち。殺🥺剤との併用は逆効果になることも。</li>
+          <li><b>🧪 溶🥺剤</b>：休眠中でも殺すが効きは穏やか。すぐ分解される。</li>
+          <li><b>変異と耐性</b>：分裂のときにまれに変異し、どれか1種類への耐性（MIC）が上がる。いちばん強い耐性に応じて表情が変わる。耐性が高いほど増殖は遅い。拡大すると顔の右下に系統番号が出る。</li>
+          <li><b>組み合わせ</b>：💊+🧊 は拮抗（効きが落ちる）、💊+🧪 は相乗（よく効く）。詳しくは 💉投与 タブ。</li>
+          <li><b>寒天培地</b>では娘ぷゆゆが隣を押しのけて置かれるので、大きいコロニーは外側から育つ。<b>液体培養</b>では全体が均一に混ざる。</li>
+          <li><b>操作</b>：ホイールで拡大縮小、🔍 でドラッグ移動、スペースキーで再生・一時停止。系統樹の枝をクリックすると、その子孫だけがシャーレ上で目立つ。系統樹もホイールで時間軸を拡大、ドラッグで移動、ダブルクリックで全期間。</li>
+          <li><b>📷</b>：いま見えている部分か、シャーレ全体（高解像度）を PNG で保存。</li>
+        </ul>
+      </div>
+    </aside>
+  </main>
+</div>
+
+  <script src="js/sim.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/chart.js"></script>
+  <script src="js/tree.js"></script>
+  <script src="js/minimap.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

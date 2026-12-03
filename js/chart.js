@@ -1,0 +1,110 @@
+// 増殖曲線（Canvas2D）
+(function () {
+  'use strict';
+
+  // 勢力ごとの色（グラフ・系統樹・ミニマップで共通。シャーレ上の🥺の色は変えない）
+  function factionColor(k, alpha = 1) {
+    return `hsla(${(10 + (k - 1) * 137.508) % 360}, 68%, 47%, ${alpha})`;
+  }
+
+  function fit(c, ctx) {
+    const dpr = window.devicePixelRatio || 1;
+    const r = c.getBoundingClientRect();
+    const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+    return { w, h, dpr };
+  }
+
+  function niceTicks(max, n) {
+    const raw = max / n;
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+    const out = [];
+    for (let v = 0; v <= max + 1e-9; v += step) out.push(+v.toPrecision(6));
+    return out;
+  }
+
+  function fmtTime(min) {
+    return min >= 120 ? `${+(min / 60).toFixed(1)}h` : `${Math.round(min)}分`;
+  }
+
+  function fmtN(n) {
+    if (n >= 1e4) return `${+(n / 1e4).toPrecision(3)}万`;
+    return String(Math.round(n));
+  }
+
+  function drawChart(canvas, sim, opts) {
+    const ctx = canvas.getContext('2d');
+    const { w, h, dpr } = fit(canvas, ctx);
+    const pad = { l: 46 * dpr, r: 10 * dpr, t: 10 * dpr, b: 24 * dpr };
+    const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
+    ctx.clearRect(0, 0, w, h);
+
+    const hist = sim.history;
+    const tMax = Math.max(sim.t, opts.minT);
+    let nMax = 10, sMax = 1e-9, dMax = 1e-9;
+    for (const p of hist) {
+      if (p.n > nMax) nMax = p.n;
+      if (p.s > sMax) sMax = p.s;
+      for (const v of p.d) if (v > dMax) dMax = v;
+    }
+    nMax *= opts.log ? 2 : 1.1;
+    sMax = Math.max(sMax, opts.nutrientRef) * 1.05;
+    dMax = Math.max(dMax, 1) * 1.05;
+
+    const xOf = (t) => pad.l + pw * (t / tMax);
+    const yN = opts.log
+      ? (n) => pad.t + ph * (1 - Math.log10(Math.max(n, 1)) / Math.log10(nMax))
+      : (n) => pad.t + ph * (1 - n / nMax);
+    const yR = (v, max) => pad.t + ph * (1 - v / max);
+
+    ctx.font = `${10.5 * dpr}px 'IBM Plex Sans JP', system-ui, sans-serif`;
+    ctx.fillStyle = '#77726a';
+    ctx.strokeStyle = '#e6e3dc';
+    ctx.lineWidth = dpr;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    const yt = opts.log
+      ? Array.from({ length: Math.floor(Math.log10(nMax)) + 1 }, (_, i) => 10 ** i)
+      : niceTicks(nMax, 4);
+    for (const v of yt) {
+      const y = yN(v);
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
+      ctx.fillText(fmtN(v), pad.l - 5 * dpr, y);
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (const v of niceTicks(tMax, 5)) {
+      const x = xOf(v);
+      ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
+      ctx.fillText(fmtTime(v), x, pad.t + ph + 5 * dpr);
+    }
+
+    const line = (color, width, f, dash) => {
+      ctx.strokeStyle = color; ctx.lineWidth = width * dpr;
+      ctx.setLineDash(dash ? dash.map((d) => d * dpr) : []);
+      ctx.beginPath();
+      let pen = false;
+      for (const p of hist) {
+        const y = f(p);
+        if (y == null) { pen = false; continue; }
+        if (pen) ctx.lineTo(xOf(p.t), y); else ctx.moveTo(xOf(p.t), y);
+        pen = true;
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    };
+    line('#6b9b6b', 1.5, (p) => yR(p.s, sMax), [4, 3]);
+    window.PuyuSim.DRUGS.forEach((d, k) => {
+      if (hist.some((p) => p.d[k] > 0.01)) line(d.color, 1.5, (p) => yR(p.d[k], dMax), [4, 3]);
+    });
+    line('#e2725b', 2.5, (p) => yN(p.n));
+
+    if (hist.length) {
+      const last = hist[hist.length - 1];
+      ctx.font = `${15 * dpr}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(last.n > 0 ? '🥺' : '😭', xOf(last.t), yN(Math.max(1, last.n)));
+    }
+  }
+
+  window.PuyuChart = { drawChart, factionColor };
+})();
