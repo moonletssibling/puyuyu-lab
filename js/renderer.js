@@ -7,7 +7,7 @@
 
   // 耐性の段階ごとの表情（低い → 高い）。フォントに無い絵文字は次の候補を使う
   const TIER_CANDIDATES = [
-    ['🥺'], ['😎'], ['😁'], ['🫪', '😵‍💫', '😬'], ['😠'], ['😡'], ['👽'], ['👹'], ['👺'],
+    ['🥺'], ['😎'], ['😁'], ['🫪', '😵‍💫', '😬'], ['😠'], ['😡'], ['👽'], ['👹'], ['👺'], ['🤖'], ['🌝'],
   ];
   const DEATH = '😭';
   const ATLAS = 128;
@@ -145,6 +145,17 @@
       const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
       if (!gl) throw new Error('WebGL2 が使えないブラウザです');
       this.gl = gl;
+      // スマホでブラウザを離れると GPU のメモリが解放され、描画の文脈（コンテキスト）が失われることがある。
+      // preventDefault しておくと戻ったときに復元イベントが来るので、GPU 側の資源を全部作り直す
+      canvas.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); });
+      canvas.addEventListener('webglcontextrestored', () => this.init());
+      this.init();
+    }
+
+    get lost() { return this.gl.isContextLost(); }
+
+    init() {
+      const gl = this.gl;
       this.maxSize = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_VIEWPORT_DIMS)[0]);
       this.prog = link(gl, VS, FS);
       this.u = {};
@@ -161,6 +172,7 @@
 
     // Web フォントの読み込み後に数字の字形を作り直す
     rebuildAtlas() {
+      if (this.lost) return; // 復元時に作り直される
       const old = this.atlas;
       this.atlas = this.makeAtlas();
       this.gl.deleteTexture(old);
@@ -172,13 +184,22 @@
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
       gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(ATLAS) + 1, gl.RGBA8, ATLAS, ATLAS, layers);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       const c = document.createElement('canvas');
       c.width = c.height = ATLAS;
-      const x = c.getContext('2d');
+      const x = c.getContext('2d', { willReadFrequently: true });
       x.textAlign = 'center';
       x.textBaseline = 'middle';
-      const put = (layer) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, ATLAS, ATLAS, 1, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      // キャンバスを直接テクスチャに渡すと、一部のスマホのブラウザでは描き換える前の絵が使い回され、
+      // 数字のレイヤーに絵文字が入ってしまうことがある。画素を読み出してから渡す（アルファは自分で乗算）
+      const px = new Uint8Array(ATLAS * ATLAS * 4);
+      const put = (layer) => {
+        const d = x.getImageData(0, 0, ATLAS, ATLAS).data;
+        for (let i = 0; i < d.length; i += 4) {
+          const a = d[i + 3] / 255;
+          px[i] = d[i] * a + 0.5; px[i + 1] = d[i + 1] * a + 0.5; px[i + 2] = d[i + 2] * a + 0.5; px[i + 3] = d[i + 3];
+        }
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, ATLAS, ATLAS, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      };
       EMOJIS.forEach((e, layer) => {
         x.clearRect(0, 0, ATLAS, ATLAS);
         x.font = `${ATLAS * 0.8}px ${FONT}`;
@@ -192,7 +213,6 @@
         x.fillText(String(d), ATLAS / 2, ATLAS / 2 + ATLAS * 0.04);
         put(EMOJIS.length + d);
       }
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -277,6 +297,7 @@
     // cam.spp は CSS ピクセルあたりのサイト数。size を指定したときはデバイスピクセルあたり
     draw(sim, cam, opts) {
       const gl = this.gl, c = this.canvas;
+      if (gl.isContextLost()) return;
       let w, h, spp;
       if (opts.target) {
         // 画像保存用: 画面外のフレームバッファに描く
@@ -314,6 +335,7 @@
 
     // 今の画面をそのまま PNG に
     snapshot(sim, cam, opts) {
+      if (this.lost) return Promise.resolve(null);
       this.draw(sim, cam, opts);
       return new Promise((res) => this.canvas.toBlob(res, 'image/png'));
     }
@@ -322,6 +344,7 @@
     // WebGL の描画バッファには大きさの上限があるので、タイルに分けて画面外に描き、2D キャンバスでつなぐ
     snapshotWhole(sim, opts, pxPerSite) {
       const gl = this.gl;
+      if (this.lost) return Promise.resolve(null);
       const span = sim.L + 8;                       // シャーレ + 縁の余白（サイト）
       const size = Math.min(6144, Math.round(span * pxPerSite));
       const spp = span / size;                      // 1ピクセルあたりのサイト数

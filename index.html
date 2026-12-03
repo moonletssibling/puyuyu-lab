@@ -16,7 +16,7 @@
     <div class="brand">
       <span class="mark">🥺</span>
       <h1>ぷゆゆ培養シミュレーター</h1>
-      <span class="code">PUYUYU LAB</span>
+      <span class="code">PUYUYU CULTURE LAB</span>
     </div>
     <div class="transport">
       <button id="playBtn" class="primary">&#x25B6;&#xFE0E; 培養開始</button>
@@ -58,10 +58,10 @@
           <button data-tool="look" class="on" title="観察：ドラッグで移動、ホイールで拡大">🔍</button>
           <button data-tool="plant" title="植える：クリックした場所に新しい勢力のぷゆゆを置く（勢力ごとに番号が付く）">🥺</button>
           <span class="sep"></span>
-          <button data-tool="food" title="栄養をまく（クリック・ドラッグ）">🍬</button>
-          <button data-tool="0" title="殺🥺剤をまく（クリック・ドラッグ）">💊</button>
-          <button data-tool="1" title="静🥺剤をまく（クリック・ドラッグ）">🧊</button>
-          <button data-tool="2" title="溶🥺剤をまく（クリック・ドラッグ）">🧪</button>
+          <button data-tool="food" title="栄養を撒く（クリック・ドラッグ）">🍬</button>
+          <button data-tool="0" title="殺🥺剤を撒く（クリック・ドラッグ）">💊</button>
+          <button data-tool="1" title="静🥺剤を撒く（クリック・ドラッグ）">🧊</button>
+          <button data-tool="2" title="溶🥺剤を撒く（クリック・ドラッグ）">🧪</button>
         </div>
         <div class="tool-hint" id="toolHint"></div>
       </div>
@@ -141,7 +141,7 @@
           <label>量 <output id="doseOut"></output>
             <input type="range" id="doseAmt" min="-2" max="6" step="0.25" value="2">
           </label>
-          <label>まき方
+          <label>撒き方
             <select id="dosePattern">
               <option value="all">全体</option>
               <option value="left">左半分</option>
@@ -167,7 +167,7 @@
         </div>
         <ul class="schedules" id="scheduleList"></ul>
         <label class="check"><input type="checkbox" id="drugFixed"> 抗🥺物質を寒天に固定する（分解も拡散もしない）</label>
-        <p class="hint">シャーレ下の 🍬💊🧊🧪 を選ぶと、ここで決めた量を筆でまけます。</p>
+        <p class="hint">シャーレ下の 🍬💊🧊🧪 を選ぶと、ここで決めた量を筆で撒けます。</p>
         <h3>組み合わせの効果</h3>
         <table class="combo" id="comboTable"></table>
       </div>

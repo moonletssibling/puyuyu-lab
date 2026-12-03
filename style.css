@@ -44,6 +44,8 @@ h2 i, .stat .label i {
 .brand .mark {
   display: grid; place-items: center; width: 30px; height: 30px;
   background: var(--accent); font-size: 1.1rem;
+  /* 本文フォントの行の高さに引っ張られて上に寄らないよう、絵文字フォントだけで組む */
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
 }
 .brand .code { font-size: .64rem; letter-spacing: .2em; color: var(--muted); border-left: 1px solid var(--line); padding-left: 10px; }
 .transport { display: flex; align-items: center; gap: 6px; }
