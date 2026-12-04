@@ -49,17 +49,24 @@
             <button id="shotBtn" title="画像を保存">📷</button>
           </div>
           <div class="menu layers" id="layerMenu" hidden>
-            <div class="menu-head">物質の濃さを色で表示</div>
-            <label><input type="checkbox" data-layer="0" checked><i style="--c:#cfcabd"></i>🍬 栄養<small>少ないほど灰色</small></label>
+            <div class="menu-head">🥺 の下に敷く（環境）</div>
+            <label><input type="checkbox" data-layer="0" checked><i style="--c:#cfcabd"></i>🍬 栄養</label>
+            <label><input type="checkbox" data-layer="9" checked><i style="--c:#f2993a"></i>🍽️ 副産物</label>
             <label><input type="checkbox" data-layer="1" checked><i style="--c:#9b6fd6"></i>💊 殺🥺剤</label>
             <label><input type="checkbox" data-layer="2" checked><i style="--c:#3b8fd6"></i>🧊 静🥺剤</label>
             <label><input type="checkbox" data-layer="3" checked><i style="--c:#e0525a"></i>🧪 溶🥺剤</label>
-            <label><input type="checkbox" data-layer="4" checked><i class="hatch" style="--c:#3d4d1a"></i>☣️ 毒<small>斜めの縞</small></label>
-            <label><input type="checkbox" data-layer="5" checked><i style="--c:#299e8f"></i>🛡️ 分解酵素の働き</label>
-            <label><input type="checkbox" data-layer="6" checked><i class="dots" style="--c:#a0367f"></i>🕷️ ファージ<small>点々</small></label>
+            <label><input type="checkbox" data-layer="4" checked><i class="hatch" style="--c:#3d4d1a"></i>☣️ 毒</label>
+            <label><input type="checkbox" data-layer="5" checked><i style="--c:#299e8f"></i>🛡️ 分解酵素</label>
+            <div class="menu-head">🥺 の上にかぶせる（外敵・覆い）</div>
+            <label><input type="checkbox" data-layer="6" checked><i class="dots" style="--c:#a0367f"></i>🕷️ ファージ</label>
+            <label><input type="checkbox" data-layer="7" checked><i class="dots" style="--c:#3f6f8f"></i>🕸️ 溶原ファージ</label>
+            <label><input type="checkbox" data-layer="11" checked><i style="--c:#9c2a4a"></i>😈 捕食者</label>
+            <label><input type="checkbox" data-layer="8" checked><i class="film" style="--c:#a3824a"></i>🫧 バイオフィルム</label>
+            <label><input type="checkbox" data-layer="10" checked><i class="waves" style="--c:#4d9e38"></i>📡 信号物質</label>
             <div class="menu-foot"><button class="small" data-layers="all">すべて</button><button class="small" data-layers="none">なし</button></div>
             <div class="menu-head">方眼紙に描くもの</div>
             <label><input type="checkbox" id="showChart" checked><i class="curve" style="--c:#e2725b"></i>📈 増殖曲線</label>
+            <div class="chart-lines" id="chartLines"></div>
             <div class="menu-foot"><span class="foot-label">縦軸</span><div class="seg small"><button id="axisLog" class="on">対数</button><button id="axisLin">線形</button></div></div>
           </div>
           <div class="menu" id="shotMenu" hidden>
@@ -79,6 +86,8 @@
           <button data-tool="1" title="静🥺剤を撒く（クリック・ドラッグ）">🧊</button>
           <button data-tool="2" title="溶🥺剤を撒く（クリック・ドラッグ）">🧪</button>
           <button data-tool="phage" title="ファージを撒く（クリック・ドラッグ）">🕷️</button>
+          <button data-tool="temp" title="溶原ファージを撒く（クリック・ドラッグ）">🕸️</button>
+          <button data-tool="pred" title="捕食者を放つ（クリック・ドラッグ）">😈</button>
         </div>
         <select id="plantKind" class="plant-kind" title="植える品種" hidden>
           <option value="">🥺 ふつうの🥺</option>
@@ -87,6 +96,10 @@
           <option value="mut">🎲 ミューテーター</option>
           <option value="prod">☣️ 抗🥺物質を出す</option>
           <option value="phR">🔒 ファージ耐性（💊🧊に弱い）</option>
+          <option value="lys">💣 プロファージ持ち</option>
+          <option value="bf">🫧 バイオフィルムを作る</option>
+          <option value="qs">📡 数がそろうと毒を出す</option>
+          <option value="xf">🍽️ 副産物を食べる</option>
         </select>
         <div class="tool-hint" id="toolHint"></div>
         </div>
@@ -100,6 +113,7 @@
           </dl>
         </div>
       </div>
+      <div class="toasts" id="toasts" aria-live="polite"></div>
       <div class="banner" id="banner" hidden>
         <span id="bannerText"></span>
         <button id="bannerClose" title="閉じる（🥺 を植えれば再開できます）">✕</button>
@@ -114,7 +128,7 @@
       <nav class="tabs" role="tablist" id="tabs" title="ドラッグで並び替えできます">
         <button data-tab="tree" class="on" draggable="true">🌳 系統樹</button>
         <button data-tab="dose" draggable="true">💉 投与</button>
-        <button data-tab="rank" draggable="true">🏆 順位</button>
+        <button data-tab="rank" draggable="true">🏆 記録</button>
         <button data-tab="cond" draggable="true">⚙ 条件</button>
         <button data-tab="about" draggable="true" title="しくみ">？</button>
       </nav>
@@ -137,13 +151,17 @@
       </div>
 
       <div class="card panel" data-panel="rank" hidden>
+        <h3 class="rec-head">🏆 系統の順位</h3>
         <span class="summary" id="rankSummary"></span>
         <table class="rank">
           <thead><tr><th>#</th><th>系統</th><th class="num">個体数</th><th>占有率</th><th class="num">1時間</th><th>耐性・性質</th></tr></thead>
           <tbody id="rankBody"></tbody>
         </table>
         <div class="rank-detail" id="rankDetail" hidden></div>
-        <p class="hint">行を選ぶと詳細が出て、シャーレ上でその系統が目立ちます（もう一度で解除）。色は勢力ごと。</p>
+        <h3 class="rec-head">🏅 実績 <span class="muted" id="achCount"></span></h3>
+        <ul class="ach" id="achList"></ul>
+        <h3 class="rec-head">🪦 死因</h3>
+        <ul class="causes" id="causeList"></ul>
       </div>
 
       <div class="card panel" data-panel="dose" hidden>
@@ -153,8 +171,9 @@
           <button data-what="1"><b>🧊</b>静🥺剤</button>
           <button data-what="2"><b>🧪</b>溶🥺剤</button>
           <button data-what="phage"><b>🕷️</b>ファージ</button>
+          <button data-what="temp"><b>🕸️</b>溶原ファージ</button>
+          <button data-what="pred"><b>😈</b>捕食者</button>
         </div>
-        <p class="desc" id="doseDesc"></p>
         <div class="form">
           <label>量 <output id="doseOut"></output>
             <input type="range" id="doseAmt" min="-2" max="6" step="0.25" value="2">
@@ -184,17 +203,7 @@
           <button id="doseSchedule">＋ 定期投与</button>
         </div>
         <ul class="schedules" id="scheduleList"></ul>
-        <label class="check"><input type="checkbox" id="drugFixed"> 抗🥺物質を寒天に固定する（分解も拡散もしない）</label>
-        <p class="hint">シャーレ左下の 🍬💊🧊🧪🕷️ を選ぶと、この量をピンポイントで撒けます。</p>
-        <details class="fold">
-          <summary>組み合わせの効果</summary>
-          <table class="combo" id="comboTable"></table>
-        </details>
-        <details class="fold">
-          <summary>付随感受性<span class="muted">（ある薬に強くなると、別の薬に弱くなる）</span></summary>
-          <table class="combo collateral" id="collateralTable"></table>
-          <p class="hint">系統樹で MIC が 1 より小さい薬（例: 溶×.40）は、元の🥺よりよく効きます。耐性が出たら薬を切り替えてみましょう。</p>
-        </details>
+        <label class="check"><input type="checkbox" id="drugFixed"> 薬を寒天に固定（分解・拡散しない）</label>
       </div>
 
       <div class="card panel" data-panel="cond" hidden>
@@ -218,11 +227,11 @@
               <option value="none">表示しない</option>
             </select>
           </label>
-          <label class="check"><input type="checkbox" id="persist" checked> 持続菌 😔 をつくる（ときどき休眠して薬をやり過ごす）</label>
+          <label class="check"><input type="checkbox" id="persist" checked> 😔 持続菌をつくる</label>
         </div>
         <fieldset class="danger">
         <legend>⚠ シャーレの準備</legend>
-        <p class="warn">ここを変えると<b>シャーレを作り直します</b>。いまの培養はすべて失われます（変更前に確認します）。</p>
+        <p class="warn">変えると<b>シャーレを作り直します</b>（確認あり）。</p>
         <div class="form">
           <label>大きさ
             <select id="size">
@@ -245,58 +254,91 @@
       </div>
 
       <div class="card panel about" data-panel="about" hidden>
+        <p class="lead">🥺（ぷゆゆ）を培養して、増え方・薬の効き方・進化を観察するシミュレーターです。しくみは本物の細菌の研究をもとに、わかりやすく簡単にしています。 <span class="muted">PUYUYU LAB v1.0</span></p>
         <details class="fold" open>
-          <summary>増え方の段階</summary>
+          <summary>1. 遊び方</summary>
+          <ol>
+            <li><b>▶ 培養開始</b> で時間が進む。🥺 が分裂して増えていく。</li>
+            <li>左下の道具で、シャーレに 🍬栄養・💊🧊🧪薬・🕷️🕸️ファージ・😈捕食者 を撒いたり、🥺 で新しい勢力を植えたりする。</li>
+            <li>何が起きたかは、シャーレの色・🥺 の顔・方眼紙の増殖曲線・🌳 系統樹で確かめる。</li>
+            <li>はじめて見た🥺や死に方は 🏆 記録 の実績に残る（このページを開いている間だけ）。</li>
+          </ol>
+        </details>
+        <details class="fold">
+          <summary>2. 画面と操作</summary>
           <ul>
-            <li><b>誘導期</b>：植えた🥺は、新しい環境に慣れるまで分裂しない。</li>
-            <li><b>対数増殖期</b>：倍加時間ごとに数が2倍になる。対数軸のグラフでは直線になる。</li>
-            <li><b>定常期</b>：栄養が足りなくなる（Monod 式）か場所がなくなると、増えなくなる。</li>
-            <li><b>死滅期</b>：栄養が尽きると飢えて 😭 になり、消える。死骸は少しだけ栄養に戻る。</li>
-            <li><b>寒天培地</b>では、分裂した🥺が隣を押しのけて並ぶ。そのため大きいコロニーは外側から育つ。<b>液体培養</b>では全体が均一に混ざる。</li>
+            <li><b>シャーレ</b>：ホイール（スマホはピンチ）で拡大縮小、🔍 でドラッグ移動。スペースキーで再生・一時停止。🎯 追跡 はコロニーを追い、⭕ 全体 はシャーレと増殖曲線をまとめて見せる。</li>
+            <li><b>右下</b>：いまの段階（誘導期など）と、経過時間・生き残り・死んだ数・倍加時間。</li>
+            <li><b>🧫 層</b>：物質の濃さを色で見せる。🥺 の下に敷く層（環境）と、🥺 の上にかぶせて透かす層（外敵と覆い）がある。増殖曲線の表示と、描く線・縦軸（対数／線形）もここで選ぶ。</li>
+            <li><b>📷</b>：見えている部分か、シャーレ全体を画像で保存する。</li>
+            <li><b>パネル</b>：PC は縁のつまみで開け閉め、縁のドラッグで幅を変える。スマホはタブを押すと下から伸びる。タブはドラッグで並び替えられる。</li>
+            <li><b>🌳 系統樹</b>：枝を押すとその子孫がシャーレで目立つ。ホイールで時間軸を拡大、ダブルクリックで全期間。</li>
+            <li><b>💉 投与</b>：量と撒き方を決めて一度に、または定期的に投与する。左下の道具で撒く量もここで決まる。</li>
+            <li><b>🏆 記録</b>：系統の順位（押すとシャーレで目立つ）、実績、死因の内訳。</li>
           </ul>
         </details>
         <details class="fold">
-          <summary>抗🥺物質</summary>
+          <summary>3. 🥺 の増え方</summary>
           <ul>
-            <li><b>💊 殺🥺剤</b>：分裂しようとしている🥺を殺す。休眠中の🥺や、🧊 で止まっている🥺には効きにくい。</li>
-            <li><b>🧊 静🥺剤</b>：分裂を止めるだけで殺さない。長持ちする。殺🥺剤と一緒に使うと逆効果になることもある。</li>
-            <li><b>🧪 溶🥺剤</b>：休眠中でも殺すが、効きは穏やか。すぐ分解される。</li>
-            <li><b>組み合わせ</b>：💊+🧊 は拮抗（効きが落ちる）、💊+🧪 は相乗（よく効く）。詳しくは 💉投与 タブ。</li>
-            <li><b>付随感受性</b>：ある薬に強くなると、別の薬に弱くなることがある（系統樹で MIC が 1 未満の薬）。耐性が出たら、薬を切り替えると効く。</li>
+            <li><b>誘導期</b>：植えたばかりの🥺は、環境に慣れるまで分裂しない。</li>
+            <li><b>対数増殖期</b>：倍加時間ごとに数が2倍になる。対数軸では直線になる。</li>
+            <li><b>減速期・定常期</b>：栄養が減る（Monod 式）か場所がなくなると、増えなくなる。</li>
+            <li><b>死滅期</b>：栄養が尽きると飢えて 😭 になって消える。死骸は少し栄養に戻る。</li>
+            <li><b>寒天培地</b>では分裂した🥺が隣を押しのけるので、大きいコロニーは外側から育つ。<b>液体培養</b>では全体が均一に混ざる（⚙ 条件）。</li>
           </ul>
         </details>
         <details class="fold">
-          <summary>耐性・休眠・系統の性質</summary>
+          <summary>4. 環境の物質（🥺 の下の層）</summary>
           <ul>
-            <li><b>変異と耐性</b>：分裂のときにまれに変異し、どれか1種類の薬への耐性（MIC）が上がる。いちばん強い耐性に応じて表情が変わる。耐性が高いほど増殖は遅い。拡大すると、顔の右下に系統番号が出る。</li>
-            <li><b>😔 持続菌</b>：遺伝ではなく「状態」。ときどき休眠して分裂をやめ、💊 や飢えをやり過ごす。薬にさらされると休眠する🥺が増え、栄養があればそのうち目を覚まして増え直す。🧪 は休眠中でも効く。（本物の割合はもっと小さい。見えるように多めにしている）</li>
-            <li>🛡️ <b>分解酵素</b>：周りの 💊 を分解する。近くにいるだけの🥺も守られる（ただ乗り）。</li>
-            <li>🧬 <b>プラスミド</b>：耐性遺伝子が乗った小さな環状 DNA。触れた🥺へ、勢力をまたいで耐性ごと移る。分裂のときにまれに失う。</li>
-            <li>🎲 <b>ミューテーター</b>：変異率が 100 倍。薬が多いとすぐ耐性が出て有利だが、生きられない子（😭）も生まれるので、普段は損。</li>
-            <li>☣️ <b>抗🥺物質を出す</b>：自分の勢力以外を殺す毒を出す。周りに他の勢力が入れない帯ができる。毒を作るのにコストがかかる。</li>
-            <li>系統の性質は変異でまれに手に入る。🥺 で植えるときに品種として選ぶこともできる。系統樹では番号の横にアイコンが出る。</li>
+            <li>🍬 <b>栄養</b>：🥺 のごはん。少ないほどシャーレが灰色になる。</li>
+            <li>🍽️ <b>副産物</b>：🥺 が分裂のたびに出す、酢酸のようなもの。たまると増えにくくなる。</li>
+            <li>💊 <b>殺🥺剤</b>：分裂しようとしている🥺を殺す。休眠中や、🧊 で止まっている🥺には効きにくい。</li>
+            <li>🧊 <b>静🥺剤</b>：分裂を止めるだけで殺さない。長持ちする。</li>
+            <li>🧪 <b>溶🥺剤</b>：休眠中でも殺すが、効きは穏やか。すぐ分解される。</li>
+            <li>☣️ <b>毒</b>：☣️ の🥺が出す、自分の勢力以外を殺す物質（斜めの縞）。</li>
+            <li>🛡️ <b>分解酵素</b>：🛡️ の🥺が出し、周りの 💊 を分解する。</li>
+          </ul>
+          <p class="sub">組み合わせの効果</p>
+          <table class="combo" id="comboTable"></table>
+          <p class="sub">付随感受性（ある薬に強くなると、別の薬に弱くなる）</p>
+          <table class="combo collateral" id="collateralTable"></table>
+          <p class="hint">系統樹で MIC が 1 より小さい薬（例: 溶×.40）は、元の🥺よりよく効く。耐性が出たら薬を切り替えてみよう。</p>
+        </details>
+        <details class="fold">
+          <summary>5. 🥺 の変化（耐性・休眠・性質）</summary>
+          <ul>
+            <li><b>変異と耐性</b>：分裂のときにまれに変異し、どれか1種類の薬への耐性（MIC）が上がる。いちばん強い耐性で顔が変わる（🌳 系統樹の下に一覧）。耐性が高いほど増えるのは遅い。</li>
+            <li>😔 <b>持続菌</b>：遺伝ではなく「状態」。ときどき休眠して、💊 や飢えをやり過ごす。🧪 は休眠中でも効く（見えるように本物より多めにしている）。</li>
+            <li><b>系統の性質</b>は変異でまれに手に入り、🥺 で植えるときに選ぶこともできる。系統樹では番号の横にアイコンが出る。
+              <ul>
+                <li>🛡️ <b>分解酵素</b>：周りの 💊 を分解。近くの🥺も守られる（ただ乗り）。</li>
+                <li>🧬 <b>プラスミド</b>：耐性遺伝子が触れた🥺へ、勢力をまたいで移る。</li>
+                <li>🎲 <b>ミューテーター</b>：変異率 100 倍。薬が多いと有利だが、生きられない子も生まれる。</li>
+                <li>☣️ <b>抗🥺物質を出す</b>：毒でほかの勢力を寄せつけない。</li>
+                <li>🫧 <b>バイオフィルム</b>：集まると膜を作り、薬・毒・ファージを防ぐ。同じ場所のほかの🥺も守る。</li>
+                <li>📡 <b>クオラムセンシング</b>：信号物質で仲間の数を知り、数がそろってから 🛡️☣️🫧 を作る（それまではコストも払わない）。</li>
+                <li>🍽️ <b>副産物を食べる</b>：栄養は苦手だが副産物で増え、副産物を減らしてほかの🥺も助ける（共生・ただ乗り）。</li>
+                <li>🔒 <b>ファージ耐性</b>：ファージの入り口（くみ出しポンプ）を失い、感染しない。代わりに 💊🧊 が効きやすい。</li>
+                <li>💣 <b>プロファージ</b>：🕸️ が中で眠っている。同じファージに感染しないが、ストレスで目を覚まして溶ける。</li>
+              </ul>
+            </li>
           </ul>
         </details>
         <details class="fold">
-          <summary>🕷️ ファージ</summary>
+          <summary>6. 外敵と覆い（🥺 の上の層）</summary>
           <ul>
-            <li><b>ファージ</b>：🥺 だけに感染するウイルス。🥺 にくっついて中に入り（🤢）、しばらくすると🥺を溶かして何十個にも増えて飛び出す。撒いた場所から穴（プラーク）が広がる。</li>
-            <li><b>増えている🥺の中でしか増えない</b>：ファージは🥺の材料と仕組みを使って増えるので、飢えた🥺からはあまり出てこない。休眠中の🥺（😔）には感染しない。</li>
-            <li><b>薬との組み合わせ</b>：🧊 静🥺剤で🥺の中の工場が止まると、ファージも増えにくい（拮抗）。💊 殺🥺剤が少しだけ効いて🥺が細長くなると、たくさん出てくる（相乗）。</li>
-            <li>🔒 <b>ファージ耐性</b>：ファージが入り口にしている「くみ出しポンプ」を捨てた🥺。感染しなくなるが、薬をくみ出せないので 💊 と 🧊 が効きやすい。ファージで減らしてから薬で仕上げる、という使い方ができる（本物のファージ療法でも研究されている）。</li>
+            <li>🕷️ <b>ファージ</b>：🥺 だけに感染するウイルス（点々）。感染した🥺（🤢）を溶かして何十個にも増える。増えている🥺の中でしか増えず、休眠中の🥺には感染しない。🧊 で減り、少し効いた 💊 で増える。</li>
+            <li>🕸️ <b>溶原ファージ</b>：感染しても、すぐには溶かさず🥺の中で眠ることがある（溶原化）。飢えているときや、たくさん入ったときほど眠りやすい。💣 の集団に 💊 を撒くと一斉に目を覚ます。</li>
+            <li>😈 <b>捕食者</b>：ほかの🥺の中に入り込んで食べる小さな細菌（ブデロビブリオがモデル）。入り込まれた🥺（🫠）の中で育ち、4匹ほどになって飛び出す。休眠中の🥺にも、🔒 にも、🫧 膜の中にも効く。獲物がまばらだと増えられない。栄養を足し続けると、🥺 と 😈 の数が波のように増えたり減ったりする。</li>
+            <li>🫧 <b>バイオフィルム</b>：🫧 の🥺が作る膜（黄土色のまだら）。中の🥺を守る。</li>
+            <li>📡 <b>信号物質</b>：📡 の🥺が出す（波線）。数がそろう濃さを超えると濃く見える。</li>
           </ul>
         </details>
         <details class="fold">
-          <summary>操作</summary>
+          <summary>7. 実績と死因</summary>
           <ul>
-            <li><b>シャーレ</b>：ホイール（スマホはピンチ）で拡大縮小。🔍 を選ぶとドラッグで移動できる。スペースキーで再生・一時停止。</li>
-            <li><b>増殖曲線</b>：シャーレの横（縦長の画面では下）の方眼紙に描かれている。⭕ 全体 を押すか、引いて見ると全体が見える。縦軸（対数／線形）は 🧫 層 で切り替える。</li>
-            <li><b>パネル</b>：PC では縁のつまみで開け閉めし、縁をドラッグして幅を変えられる。スマホではタブを押すと下から伸び、つまみを上下にドラッグして高さを変えられる。</li>
-            <li><b>🧫 層</b>：栄養・薬・毒・分解酵素・ファージのうち、どの濃さを色で見せるかを選ぶ。</li>
-            <li><b>系統樹</b>：枝をクリックすると、その子孫だけがシャーレ上で目立つ。ホイールで時間軸を拡大、ドラッグで移動、ダブルクリックで全期間に戻る。</li>
-            <li><b>🏆 順位</b>：個体数の多い系統の上位10。行を選ぶと、シャーレ上でその系統が目立つ。</li>
-            <li><b>タブ</b>：ドラッグで並び替えられる（スマホは長押ししてから横に動かす）。</li>
-            <li><b>📷</b>：いま見えている部分か、シャーレ全体（高解像度）を PNG で保存する。</li>
+            <li>実績は4種類。<b>発見</b>（新しい顔の🥺が現れた）、<b>性質</b>（シャーレの中で新しい性質を持つ🥺が生まれた。植えた🥺は数えない）、<b>出来事</b>（バイオフィルムができた・信号が伝わった など）、<b>死因</b>（はじめての死に方）。</li>
+            <li>記録はこのページを開いている間だけ。シャーレを作り直しても残るが、ページを閉じると消える。</li>
           </ul>
         </details>
       </div>

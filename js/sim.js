@@ -27,6 +27,18 @@
 //   🔒 ファージ耐性: ファージが入り口にしている「くみ出しポンプ」を失った🥺。感染しない代わりに
 //   薬をくみ出せなくなり、🧊 静🥺剤と 💊 殺🥺剤が効きやすくなる
 //   （実際に、排出ポンプを入り口にするファージで同じことが知られている。ファージと抗生物質の併用の根拠のひとつ）。
+// - 🕸️ 溶原ファージ（テンペレートファージ）: 感染すると、すぐ溶かす代わりに🥺の染色体に入って眠る（溶原化）ことがある。
+//   飢えているときや、たくさんのファージが同時に入ったときほど眠りやすい。眠っているファージ（💣 プロファージ）は
+//   分裂のたびに娘へ受け継がれ、同じファージの感染を防ぐ。薬などのストレスで目を覚まし（誘発）、🥺を溶かして飛び出す。
+// - 🫧 バイオフィルム: 集まった🥺が出すねばねばの膜（粗い格子の量 M。動かず、ゆっくり分解）。
+//   膜の中では薬・毒・ファージが届きにくい。膜は同じ場所にいるほかの🥺も守る。
+// - 📡 クオラムセンシング: 信号物質を出し、まわりの濃さで仲間の数を知る（勢力ごとの濃度場）。
+//   数がそろうまでは酵素・毒・膜を作らず、そのコストも払わない。
+// - 😈 捕食者（ブデロビブリオのような捕食細菌）: 泳ぎ回る小さな🥺（粗い格子の濃度場 R）。ほかの🥺にぶつかると
+//   中に入り込み（🫠）、中身を食べて育ち、数匹に分かれて飛び出す。獲物が増えていなくても（休眠中でも）襲え、
+//   🔒 でも防げず、🫧 膜の中にも入り込む。獲物がいないと少しずつ死ぬ。🧪 溶🥺剤は泳いでいる捕食者にも効く。
+// - 🍽️ 副産物を食べる: ふつうの🥺は分裂のときに副産物（酢酸のようなもの）を出し、たまると自分の増殖を妨げる。
+//   副産物を食べる🥺は栄養は苦手だが、副産物で増え、副産物を減らしてほかの🥺を助ける（ただ乗り・共生）。
 (function () {
   'use strict';
 
@@ -94,7 +106,15 @@
     prod: { icon: '☣️', name: '抗🥺物質を出す', cost: 0.1, bit: 8,
       desc: '自分の勢力以外の🥺を殺す物質（毒）を出す。周りに他の勢力が入れない輪ができる。' },
     phR: { icon: '🔒', name: 'ファージ耐性', cost: 0.05, bit: 16,
-      desc: 'ファージが入り口にしている「くみ出しポンプ」を失い、感染しなくなった。代わりに薬をくみ出せず、🧊 静🥺剤（MIC×1/4）と 💊 殺🥺剤（MIC×1/2）が効きやすい。' },
+      desc: 'ファージ（🕷️🕸️）が入り口にしている「くみ出しポンプ」を失い、感染しなくなった。代わりに薬をくみ出せず、🧊 静🥺剤（MIC×1/4）と 💊 殺🥺剤（MIC×1/2）が効きやすい。' },
+    lys: { icon: '💣', name: 'プロファージ', cost: 0.02, bit: 32,
+      desc: '🕸️ 溶原ファージが染色体の中で眠っている（溶原化）。同じファージにはもう感染しない。薬などのストレスで目を覚まし、🥺を溶かして子ファージをまき散らす。' },
+    bf: { icon: '🫧', name: 'バイオフィルム', cost: 0.1, bit: 64,
+      desc: '集まるとねばねばの膜を作る。膜の中には薬・毒・ファージが届きにくい。同じ場所にいるほかの🥺も守られる。' },
+    qs: { icon: '📡', name: 'クオラムセンシング', cost: 0.02, bit: 128,
+      desc: '信号物質で仲間の数を知る。数がそろうまでは 🛡️酵素・☣️毒・🫧膜 を作らず、そのコストも払わない。' },
+    xf: { icon: '🍽️', name: '副産物を食べる', cost: 0, bit: 256,
+      desc: 'ほかの🥺が出す副産物で増える。栄養は苦手。副産物を減らすので、たまった副産物で増えにくくなったほかの🥺も助かる。' },
   };
   const TRAIT_P = 0.15;        // 変異のうち、性質を得る変異の割合
   const ENZ_RATE = 0.3;        // 殺🥺剤の分解速度（/分。粗格子が分解酵素の🥺で埋まったとき）
@@ -119,6 +139,44 @@
   const PH_PAS = 1.0;     // 💊 殺🥺剤が少し効いて🥺が細長くなると、放出数が最大 (1 + PH_PAS) 倍（ファージと抗生物質の相乗効果）
   const PHR_P = 0.1;      // 変異のうち、ファージの入り口を失う変異の割合（変異率に対して）
   const PHR_MIC = [1 / 2, 1 / 4, 1]; // 🔒 ファージ耐性の MIC の倍率（ポンプが無いので 💊 と 🧊 が効きやすい）
+
+  // 🕸️ 溶原ファージ（テンペレートファージ）。粒子の性質は 🕷️ と同じで、入り口（ポンプ）も同じ
+  const TEMPERATE = { icon: '🕸️', name: '溶原ファージ', color: '#3f6f8f',
+    desc: '感染すると🥺の中に入って眠る（溶原化）ことがあるファージ。眠ったファージ（💣）は子孫へ受け継がれ、同じファージの感染を防ぐが、薬などのストレスで目を覚まして🥺を溶かす。' };
+  const LYSO_BASE = 0.15;   // 溶原化する確率（栄養が十分で、粒子が少ないとき）
+  const LYSO_STARVE = 0.55; // 飢えているときに上乗せ
+  const LYSO_MOI = 0.3;     // まわりの粒子が多い（多重感染）ときに上乗せ
+  const IND_BASE = 0.0015;  // 自然に目を覚ます確率（イベントあたり）
+  const IND_STRESS = 0.35;  // 薬のストレス（SOS 応答）で上乗せ
+
+  // 😈 捕食者
+  const PREDATOR = { icon: '😈', name: '捕食者', color: '#9c2a4a',
+    desc: 'ほかの🥺の中に入り込んで食べる小さな細菌（ブデロビブリオがモデル）。休眠中の🥺やバイオフィルムの中の🥺も襲える。獲物がいないと少しずつ死ぬ。' };
+  const PR_ATT = 0.2;     // 襲う速さ（1マスあたり1匹のとき、イベントあたり 1-e^-0.2 ≈ 18%）
+  const PR_BURST = 4;     // 1匹の獲物から出てくる捕食者の数
+  const PR_LATENT = 5;    // 獲物の中で育つ時間（倍加時間に対する比）
+  const PR_HALF = 120;    // 泳いでいるときの半減期（分）。獲物が濃くないと増えられない
+  const PR_DIFF = 0.6;    // 広がりやすさ（自分で泳ぐので、ファージより速い）
+  const PR_LYSE = 0.08;   // 🧪 溶🥺剤で泳いでいる捕食者が死ぬ速さ（MIC 1 のとき /分）
+
+  // 🫧 バイオフィルム
+  const BF_RATE = 0.08;   // 膜を作る速さ（/分。粗格子が膜を作る🥺で埋まったとき）
+  const BF_HALF = 900;    // 膜の半減期（分）
+  const BF_MAX = 2;       // 膜の量の上限
+  const BF_K = 0.4;       // 守りが半分になる膜の量
+  const BF_SHIELD = 0.85; // 膜の中で、薬・毒・ファージが届かなくなる割合の上限
+
+  // 📡 クオラムセンシング
+  const QS_RATE = 0.03;   // 信号物質を出す速さ（/分。粗格子が埋まったとき）
+  const QS_HALF = 40;     // 信号物質の半減期（分）
+  const QS_DIFF = 1.5;    // 拡散のしやすさ（小さな分子なのでよく広がる）
+  const QS_TH = 0.5;      // この濃さを超えると「数がそろった」
+  const QS_REG = ['enz', 'prod', 'bf']; // 数がそろってから作るもの
+
+  // 🍽️ 副産物（酢酸のようなもの）
+  const BY_YIELD = 0.35;  // 分裂1回で出る量（栄養1回分に対する比）
+  const BY_INH = 1.5;     // たまると増殖が妨げられる（最初の栄養に対する比で、この量で半分）
+  const XF_S = 0.3;       // 副産物を食べる🥺の、栄養の使いにくさ
 
   // 投与パターン: 各粗格子マスの重み（0〜）を返す。u,v はシャーレ中心からの相対位置（-1〜1）
   const PATTERNS = {
@@ -158,6 +216,24 @@
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random());
   }
 
+  // 死因（実績と記録に使う）
+  const DEATH_CAUSES = {
+    kill: { icon: '💊', name: '殺🥺剤' },
+    lyse: { icon: '🧪', name: '溶🥺剤' },
+    tox: { icon: '☣️', name: 'ほかの勢力の毒' },
+    starve: { icon: '🍂', name: '飢え' },
+    phage: { icon: '🕷️', name: 'ファージ' },
+    temp: { icon: '🕸️', name: '溶原ファージ' },
+    wake: { icon: '💣', name: '眠っていたファージの目覚め' },
+    pred: { icon: '😈', name: '捕食者' },
+    mutant: { icon: '🎲', name: '有害な変異' },
+  };
+  // 薬・毒で死んだとき、どれのせいかを効き具合の割合で決める
+  function drugCause(p0, p2, pt) {
+    const r = Math.random() * (p0 + p2 + pt);
+    return r < p0 ? 'kill' : r < p0 + p2 ? 'lyse' : 'tox';
+  }
+
   class Sim {
     constructor(L, cfg) {
       this.cfg = cfg; // 参照を保持（UI から書き換えられる）
@@ -181,6 +257,10 @@
       this.S = new Float32Array(G * G);
       this.drug = DRUGS.map(() => new Float32Array(G * G));
       this.P = new Float32Array(G * G); // 🕷️ ファージ（1マスあたりの粒子数）
+      this.Q = new Float32Array(G * G); // 🕸️ 溶原ファージ
+      this.M = new Float32Array(G * G); // 🫧 バイオフィルムの膜
+      this.B = new Float32Array(G * G); // 🍽️ 副産物
+      this.R = new Float32Array(G * G); // 😈 泳いでいる捕食者
       this.tmp = new Float32Array(G * G);
       this.gInside = new Uint8Array(G * G);
       for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
@@ -213,12 +293,21 @@
       this.factionInfo = [null]; // 勢力ごとの { founder: 最初の系統, born: 植えた時刻, kind: 品種 }
       this.history = [];
       this.lastSample = -Infinity;
-      this.sFlag = new Uint8Array(MAX_STRAINS); // 系統ごとの性質のビット（census で使う）
+      this.sFlag = new Uint16Array(MAX_STRAINS); // 系統ごとの性質のビット（census で使う）
       this.sFac = new Uint16Array(MAX_STRAINS); // 系統ごとの勢力
       this.tox = new Map();      // 勢力 → 毒の濃度場（☣️ がいる勢力だけ）
       this.gEnz = new Uint16Array(G * G);
       this.gProd = new Map();    // 勢力 → 粗格子ごとの ☣️ の数
-      this.traitPop = { enz: 0, pl: 0, mut: 0, prod: 0, phR: 0 };
+      this.traitPop = {};
+      for (const k in TRAITS) this.traitPop[k] = 0;
+      this.ai = new Map();       // 勢力 → 📡 信号物質の濃度場
+      this.gQs = new Map();      // 勢力 → 粗格子ごとの 📡 の数
+      this.gBf = new Uint16Array(G * G); // 粗格子ごとの、膜を作っている🥺の数
+      this.deathBy = {};         // 死因ごとの数
+      this.invaded = 0;          // いま捕食者に入り込まれている🥺（🫠）
+      this.predKills = 0;        // 捕食者に食べられた🥺
+      this.lysogens = 0;         // 溶原化した回数
+      this.inductions = 0;       // プロファージが目を覚ました回数
       this.plasmids = 0;         // これまでに生まれたプラスミドの数（番号に使う）
       this.transfers = 0;        // プラスミドが移った回数
       this.bbox = null;
@@ -238,6 +327,7 @@
         // 💊 殺🥺剤への耐性（×8）を乗せたプラスミドを持たせる
         tr.pl = { id: ++this.plasmids, k: 0, f: 8, from: this.strains.length };
         mic[0] = 8;
+      } else if (kind === 'qs') { tr.qs = true; tr.prod = true; // 数がそろってから毒を出す
       } else if (kind) tr[kind] = true;
       if (kind === 'phR') PHR_MIC.forEach((m, k) => { mic[k] *= m; });
       const id = this.addStrain(-1, mic, hue, this.factions, tr);
@@ -259,15 +349,18 @@
         cost += l;
         if (l > top) top = l;
       }
-      let traitCost = 0, flag = 0;
+      let traitCost = 0, flag = 0, regCost = 0;
       for (const k in TRAITS) if (tr[k]) { traitCost += TRAITS[k].cost; flag |= TRAITS[k].bit; }
+      if (tr.qs) for (const k of QS_REG) if (tr[k]) regCost += TRAITS[k].cost;
       const s = {
         id, parent, mic, hue: ((hue % 360) + 360) % 360, faction,
         tdF: 1 + 0.12 * cost + traitCost,                      // 耐性と性質のコスト
+        tdOff: 1 + 0.12 * cost + traitCost - regCost,          // 📡 数がそろっていないとき（作らないものの分は払わない）
         tier: Math.min(MAX_TIER, Math.floor(top + 1e-9)),      // 見た目（表情）の段階
         born: this.t, died: null, count: 0, peak: 0, children: [],
         enz: !!tr.enz, mut: !!tr.mut, prod: !!tr.prod, phR: !!tr.phR, pl: tr.pl || null,
-        hgt: tr.hgt ?? -1, noPl: null, plMap: null, phRKid: null,
+        lys: !!tr.lys, bf: !!tr.bf, qs: !!tr.qs, xf: !!tr.xf,
+        hgt: tr.hgt ?? -1, noPl: null, plMap: null, phRKid: null, lysKid: null,
       };
       this.strains.push(s);
       this.sFlag[id] = flag;
@@ -277,7 +370,40 @@
     }
 
     // 性質を受け継ぐ（プラスミドは別扱い）
-    static traitsOf(s) { return { enz: s.enz, mut: s.mut, prod: s.prod, phR: s.phR, pl: s.pl }; }
+    static traitsOf(s) {
+      return { enz: s.enz, mut: s.mut, prod: s.prod, phR: s.phR, pl: s.pl, lys: s.lys, bf: s.bf, qs: s.qs, xf: s.xf };
+    }
+
+    // 💣 溶原ファージが眠り込んだ系統（無ければ作る）
+    withLys(sid) {
+      const s = this.strains[sid];
+      if (s.lys) return sid;
+      if (s.lysKid == null) {
+        const id = this.addStrain(sid, s.mic.slice(), s.hue + 15, s.faction, { ...Sim.traitsOf(s), lys: true });
+        if (id === sid) return sid;
+        s.lysKid = id;
+      }
+      return s.lysKid;
+    }
+
+    // マス i の🥺を別の系統に置きかえる（溶原化など。勢力は同じ）
+    switchStrain(i, nid) {
+      const { strains, strain } = this;
+      const os = strains[strain[i]];
+      if (os.id === nid) return;
+      if (--os.count === 0) os.died = this.t;
+      const ns = strains[nid];
+      ns.count++;
+      if (ns.count > ns.peak) ns.peak = ns.count;
+      if (ns.died != null) ns.died = null;
+      strain[i] = nid;
+    }
+
+    // 📡 この勢力は、粗格子 g で数がそろっているか
+    quorum(fac, g) {
+      const A = this.ai.get(fac);
+      return !!A && A[g] >= QS_TH;
+    }
 
     // 🔒 ファージの入り口（くみ出しポンプ）を失った系統（無ければ作る）
     withPhR(sid) {
@@ -301,6 +427,9 @@
         if (!st.enz) options.push('enz');
         if (!st.mut) options.push('mut');
         if (!st.prod) options.push('prod');
+        if (!st.bf) options.push('bf');
+        if (!st.qs) options.push('qs');
+        if (!st.xf) options.push('xf');
         // すでに持っている耐性遺伝子がプラスミドに乗る（動く遺伝子による）
         const top = st.mic.indexOf(Math.max(...st.mic));
         if (!st.pl && st.mic[top] >= 2) options.push('pl');
@@ -428,7 +557,9 @@
 
     // ---------- 薬剤・栄養の投下 ----------
     // what: 'food' または 薬剤の番号（0..2）
-    field(what) { return what === 'food' ? this.S : what === 'phage' ? this.P : this.drug[what]; }
+    field(what) {
+      return what === 'food' ? this.S : what === 'phage' ? this.P : what === 'temp' ? this.Q : what === 'pred' ? this.R : this.drug[what];
+    }
 
     // 筆: (x, y) を中心にガウス分布で撒く
     drop(what, x, y, amount, radius) {
@@ -489,8 +620,9 @@
     events() {
       const { L, occ, next, strain, S, G, strains, cfg } = this;
       const [D0, D1, D2] = this.drug;
-      const P = this.P;
+      const { P, Q, M, B, R } = this;
       const cellsPer = COARSE * COARSE;
+      const byInh = BY_INH * Math.max(0.2, cfg.nutrient);
       const t = this.t;
       const shift = Math.log2(COARSE);
       const liquid = cfg.liquid;
@@ -500,20 +632,48 @@
         const x = i % L, y = (i / L) | 0;
         const g = (y >> shift) * G + (x >> shift);
         const st = strains[strain[i]];
-        const c = Math.max(0, S[g]);
-        const f = c / (KS + c);
-        // 🤢 感染していた🥺がはじけて、子ファージを出す
+        // 栄養。🍽️ 副産物を食べる🥺は副産物を主に使う。ふつうの🥺は副産物がたまると増えにくい
+        const cS = Math.max(0, S[g]), cB = Math.max(0, B[g]);
+        let c, f;
+        if (st.xf) {
+          c = cB + XF_S * cS;
+          f = Math.min(1, cB / (KS + cB) + XF_S * cS / (KS + cS));
+        } else {
+          c = cS;
+          f = (cS / (KS + cS)) / (1 + cB / byInh);
+        }
+        // 🫧 膜の中では薬・毒・ファージが届きにくい
+        const pen = M[g] > 0.005 ? 1 - BF_SHIELD * M[g] / (BF_K + M[g]) : 1;
+        // 🫠 中で育った捕食者が、獲物を食べ尽くして飛び出す
+        if (this.inf[i] === 3) {
+          R[g] += PR_BURST / cellsPer;
+          this.kill(i, g, 'pred');
+          this.predKills++;
+          continue;
+        }
+        // 😈 捕食者に入り込まれる。増えていない🥺や休眠中の🥺も襲われ、膜も 🔒 も効かない
+        if (R[g] > 1e-4 && Math.random() < 1 - Math.exp(-PR_ATT * R[g])) {
+          R[g] = Math.max(0, R[g] - 1 / cellsPer);
+          if (this.dorm[i]) { this.dorm[i] = 0; this.dormant--; }
+          this.inf[i] = 3;
+          this.invaded++;
+          this.anim[i] = this.clock;
+          next[i] = t + cfg.td * PR_LATENT * (0.8 + 0.4 * Math.random());
+          continue;
+        }
+        // 🤢 感染していた🥺がはじけて、子ファージを出す（1: 🕷️、2: 🕸️、4: 💣 目覚めた 🕸️）
         if (this.inf[i]) {
-          P[g] += (PH_BURST * this.burstF[i]) / cellsPer;
-          this.kill(i, g, false);
+          const kind = this.inf[i];
+          (kind === 1 ? P : Q)[g] += (PH_BURST * this.burstF[i]) / cellsPer;
+          this.kill(i, g, kind === 1 ? 'phage' : kind === 4 ? 'wake' : 'temp');
           this.phageKills++;
           continue;
         }
         // 濃度 / MIC の2乗（ヒル係数2）
-        const a1 = D1[g] / st.mic[1], a2 = D2[g] / st.mic[2];
+        const a1 = D1[g] * pen / st.mic[1], a2 = D2[g] * pen / st.mic[2];
         const x1 = a1 * a1, x2 = a2 * a2;
         const h2 = x2 / (1 + x2);
-        const a0 = (D0[g] / st.mic[0]) * (1 + SYNERGY * h2); // 相乗: 溶🥺剤で殺🥺剤が効きやすく
+        const a0 = (D0[g] * pen / st.mic[0]) * (1 + SYNERGY * h2); // 相乗: 溶🥺剤で殺🥺剤が効きやすく
         const x0 = a0 * a0;
         const block = x1 / (1 + x1);
         // ☣️ ほかの勢力が出した毒（休眠中でも効く）
@@ -521,7 +681,7 @@
         if (this.tox.size) {
           for (const [fac, T] of this.tox) {
             if (fac === st.faction || T[g] < 0.02) continue;
-            const xt = T[g] * T[g];
+            const xt = (T[g] * pen) ** 2;
             pTox = 1 - (1 - pTox) * (1 - TOX_KILL * xt / (1 + xt));
           }
         }
@@ -529,8 +689,8 @@
         // 休眠中（😔 持続菌）: 分裂しないので殺🥺剤はほとんど効かず、飢えにも強い。溶🥺剤は効く
         if (this.dorm[i]) {
           const pDrug = 1 - (1 - 0.02 * 0.85 * (x0 / (1 + x0))) * (1 - 0.45 * h2) * (1 - pTox);
-          if (Math.random() < pDrug) { this.kill(i, g, true); continue; }
-          if (c < STARVE_C && Math.random() < 0.1 * STARVE_P * (1 - c / STARVE_C)) { this.kill(i, g, false); continue; }
+          if (Math.random() < pDrug) { this.kill(i, g, drugCause(0.02 * 0.85 * (x0 / (1 + x0)), 0.45 * h2, pTox)); continue; }
+          if (c < STARVE_C && Math.random() < 0.1 * STARVE_P * (1 - c / STARVE_C)) { this.kill(i, g, 'starve'); continue; }
           // 栄養があって、薬で分裂が止められていなければ、そのうち目を覚ます
           if (Math.random() < WAKE * f * (1 - block)) { this.dorm[i] = 0; this.dormant--; this.anim[i] = this.clock; }
           next[i] = t + cfg.td * (0.7 + 0.6 * Math.random());
@@ -543,9 +703,9 @@
         const pKill0 = 0.85 * (x0 / (1 + x0)) * (0.2 + 0.8 * f) * (1 - ANTAGONISM * block); // 拮抗
         const pKill2 = 0.45 * h2;
         const pDrug = 1 - (1 - pKill0) * (1 - pKill2) * (1 - pTox);
-        if (pDrug > 0 && Math.random() < pDrug) { this.kill(i, g, true); continue; }
+        if (pDrug > 0 && Math.random() < pDrug) { this.kill(i, g, drugCause(pKill0, pKill2, pTox)); continue; }
         // 2. 飢餓
-        if (c < STARVE_C && Math.random() < STARVE_P * (1 - c / STARVE_C)) { this.kill(i, g, false); continue; }
+        if (c < STARVE_C && Math.random() < STARVE_P * (1 - c / STARVE_C)) { this.kill(i, g, 'starve'); continue; }
         // 休眠に入る（飢えや薬のストレスで増える）
         if (cfg.persist) {
           const stress = Math.max(x0 / (1 + x0), block, h2);
@@ -557,21 +717,50 @@
             continue;
           }
         }
-        // 🕷️ ファージの吸着・感染（増えている🥺ほど、たくさんのファージを作れる）
-        if (!st.phR && P[g] > 1e-4 && Math.random() < 1 - Math.exp(-PH_ADS * P[g])) {
-          P[g] = Math.max(0, P[g] - 1 / cellsPer);
-          const h0 = x0 / (1 + x0);
-          this.inf[i] = 1;
+        const h0 = x0 / (1 + x0);
+        // 💣 眠っていたファージが、ストレス（SOS 応答）で目を覚ます
+        if (st.lys && Math.random() < IND_BASE + IND_STRESS * Math.max(h0, h2)) {
+          this.inf[i] = 4;
           this.infected++;
-          this.burstF[i] = f * (1 - PH_STOP * block) * (1 + PH_PAS * h0 * (1 - h0) * 4);
+          this.inductions++;
+          this.burstF[i] = Math.max(0.2, f) * (1 - PH_STOP * block);
           this.anim[i] = this.clock;
           next[i] = t + cfg.td * PH_LATENT * (0.8 + 0.4 * Math.random());
           continue;
         }
+        // 🕷️🕸️ ファージの吸着・感染（増えている🥺ほど、たくさんのファージを作れる）。入り口は同じ
+        const lamP = PH_ADS * P[g] * pen, lamQ = PH_ADS * Q[g] * pen;
+        if (!st.phR && lamP + lamQ > 1e-4 && Math.random() < 1 - Math.exp(-(lamP + lamQ))) {
+          const temperate = Math.random() * (lamP + lamQ) >= lamP;
+          const F = temperate ? Q : P;
+          F[g] = Math.max(0, F[g] - 1 / cellsPer);
+          let lytic = true;
+          if (temperate) {
+            // 💣 もう眠っているファージがいれば、同じファージは入れない（免疫）
+            if (st.lys) lytic = false;
+            // 飢えているときや、粒子が多い（多重感染）ときほど眠り込む
+            else if (Math.random() < LYSO_BASE + LYSO_STARVE * (1 - f) + LYSO_MOI * (1 - Math.exp(-Q[g]))) {
+              this.switchStrain(i, this.withLys(st.id));
+              this.lysogens++;
+              this.anim[i] = this.clock;
+              next[i] = t + this.interval(cfg.td * st.tdF);
+              continue;
+            }
+          }
+          if (lytic) {
+            this.inf[i] = temperate ? 2 : 1;
+            this.infected++;
+            this.burstF[i] = f * (1 - PH_STOP * block) * (1 + PH_PAS * h0 * (1 - h0) * 4);
+            this.anim[i] = this.clock;
+            next[i] = t + cfg.td * PH_LATENT * (0.8 + 0.4 * Math.random());
+            continue;
+          }
+        }
         // 🧬 接合: プラスミドを隣へ渡す
         if (st.pl && Math.random() < CONJ) this.conjugate(i, x, y, st);
         // 3. 分裂（栄養が足りないか、薬剤で阻害されると見送り）
-        const td = cfg.td * st.tdF;
+        // 📡 数がそろっていなければ、酵素・毒・膜のコストを払わない
+        const td = cfg.td * (st.qs && !this.quorum(st.faction, g) ? st.tdOff : st.tdF);
         if (Math.random() < (f / (1 + x0)) * (1 - 0.97 * block)) {
           const j = liquid
             ? (this.freeTotal > 0 ? this.placeRandom() : -1)
@@ -593,10 +782,15 @@
             if (strains[sid].count > strains[sid].peak) strains[sid].peak = strains[sid].count;
             this.factionCount[st.faction]++;
             this.alive++;
-            S[g] -= 1 / (COARSE * COARSE);
+            // 食べたもの。🍽️ は副産物を先に使う。ふつうの🥺は副産物を出す
+            if (st.xf && cB > 0 && Math.random() * f < cB / (KS + cB)) B[g] -= 1 / cellsPer;
+            else {
+              S[g] -= 1 / cellsPer;
+              if (!st.xf) B[g] += BY_YIELD / cellsPer;
+            }
             next[i] = t + this.interval(td);
             // 🎲 ミューテーターは有害な変異も多く、生きられない子が生まれる
-            if (st.mut && Math.random() < MUTATOR_LETHAL) this.kill(j, g, false);
+            if (st.mut && Math.random() < MUTATOR_LETHAL) this.kill(j, g, 'mutant');
             continue;
           }
           // 押し出せない（混みすぎ）。しばらく待つ
@@ -611,17 +805,19 @@
       return Math.max(td * 0.25, td * (1 + this.cfg.cv * randn()));
     }
 
-    kill(i, g, byDrug) {
+    // cause: 死因（DEATH_CAUSES のキー）
+    kill(i, g, cause) {
       this.occ[i] = DYING;
       if (this.dorm[i]) { this.dorm[i] = 0; this.dormant--; }
-      if (this.inf[i]) { this.inf[i] = 0; this.infected--; }
+      if (this.inf[i] === 3) { this.inf[i] = 0; this.invaded--; } else if (this.inf[i]) { this.inf[i] = 0; this.infected--; }
       this.anim[i] = this.clock;
       const st = this.strains[this.strain[i]];
       if (--st.count === 0) st.died = this.t;
       this.factionCount[st.faction]--;
       this.alive--;
       this.deaths++;
-      if (byDrug) this.drugDeaths++;
+      if (cause === 'kill' || cause === 'lyse' || cause === 'tox') this.drugDeaths++;
+      this.deathBy[cause] = (this.deathBy[cause] || 0) + 1;
       this.S[g] += LYSIS_RELEASE / (COARSE * COARSE);
     }
 
@@ -713,7 +909,25 @@
         for (let k = 0; k < G * G; k++) if (cnt[k]) T[k] += TOX_RATE * (cnt[k] / cellsPer) * h;
       }
       const phDecay = Math.exp(-Math.LN2 / PH_HALF * h);
-      for (let k = 0; k < G * G; k++) this.P[k] *= phDecay;
+      for (let k = 0; k < G * G; k++) { this.P[k] *= phDecay; this.Q[k] *= phDecay; }
+      // 😈 泳いでいる捕食者: 獲物がいないと死んでいく。🧪 溶🥺剤も効く
+      const prDecay = Math.LN2 / PR_HALF, D2f = this.drug[2];
+      for (let k = 0; k < G * G; k++) if (this.R[k] > 0) this.R[k] *= Math.exp(-(prDecay + PR_LYSE * D2f[k]) * h);
+      // 🫧 膜: 集まっているほどよく作る（まばらだと作らない）。動かず、ゆっくり分解される
+      const M = this.M, bf = this.gBf, pop2 = this.gPop, bfDecay = Math.exp(-Math.LN2 / BF_HALF * h);
+      for (let k = 0; k < G * G; k++) {
+        let m = M[k] * bfDecay;
+        if (bf[k] && pop2) m += BF_RATE * (bf[k] / cellsPer) * Math.min(1, pop2[k] / (0.6 * cellsPer)) * h;
+        M[k] = Math.min(BF_MAX, m);
+      }
+      // 📡 信号物質
+      for (const [fac, cnt] of this.gQs) {
+        if (!this.ai.has(fac)) this.ai.set(fac, new Float32Array(G * G));
+        const A = this.ai.get(fac);
+        for (let k = 0; k < G * G; k++) if (cnt[k]) A[k] += QS_RATE * (cnt[k] / cellsPer) * h;
+      }
+      const aiDecay = Math.exp(-Math.LN2 / QS_HALF * h);
+      for (const A of this.ai.values()) for (let k = 0; k < G * G; k++) A[k] *= aiDecay;
       const toxDecay = Math.exp(-Math.LN2 / TOX_HALF * h);
       for (const T of this.tox.values()) for (let k = 0; k < G * G; k++) T[k] *= toxDecay;
 
@@ -725,13 +939,17 @@
         for (let it = 0; it < iters; it++) diffuse(arr, tmp, gInside, G, a);
       };
       spread(S, 1);
+      spread(this.B, 1);
+      for (const A of this.ai.values()) spread(A, QS_DIFF);
       if (!fixed) DRUGS.forEach((d, n) => spread(this.drug[n], d.diff));
       for (const T of this.tox.values()) spread(T, TOX_DIFF);
       spread(this.P, PH_DIFF);
+      spread(this.Q, PH_DIFF);
+      spread(this.R, PR_DIFF);
     }
 
     stir() {
-      for (const arr of [this.S, ...this.drug, this.P, ...this.tox.values()]) {
+      for (const arr of [this.S, this.B, this.M, ...this.drug, this.P, this.Q, this.R, ...this.tox.values(), ...this.ai.values()]) {
         let sum = 0;
         for (let k = 0; k < arr.length; k++) if (this.gInside[k]) sum += arr[k];
         const m = sum / this.gCount;
@@ -746,11 +964,18 @@
       const pop = this.gPop;
       pop.fill(0);
       const { sFlag, sFac, strain, dorm } = this;
-      const gEnz = this.gEnz;
+      const gEnz = this.gEnz, gBf = this.gBf;
       gEnz.fill(0);
+      gBf.fill(0);
       for (const a of this.gProd.values()) a.fill(0);
+      for (const a of this.gQs.values()) a.fill(0);
       const tp = this.traitPop;
-      tp.enz = tp.pl = tp.mut = tp.prod = tp.phR = 0;
+      for (const k in tp) tp[k] = 0;
+      const perFac = (map, fac) => {
+        let a = map.get(fac);
+        if (!a) { a = new Uint16Array(G * G); map.set(fac, a); }
+        return a;
+      };
       const free = this.gFree;
       free.set(this.gCap);
       let used = 0;
@@ -768,20 +993,22 @@
             pop[g]++;
             const fl = sFlag[strain[row + x]];
             if (fl) {
-              const awake = !dorm[row + x]; // 休眠中は酵素も毒も出さない
-              if (fl & 1) { tp.enz++; if (awake) gEnz[g]++; }
+              const fac = sFac[strain[row + x]];
+              const awake = !dorm[row + x]; // 休眠中は酵素も毒も膜も信号も出さない
+              // 📡 クオラムセンシングの🥺は、数がそろってから酵素・毒・膜を作る
+              let on = awake;
+              if (fl & 128) {
+                tp.qs++;
+                if (awake) { perFac(this.gQs, fac)[g]++; on = this.quorum(fac, g); }
+              }
+              if (fl & 1) { tp.enz++; if (on) gEnz[g]++; }
               if (fl & 2) tp.pl++;
               if (fl & 4) tp.mut++;
               if (fl & 16) tp.phR++;
-              if (fl & 8) {
-                tp.prod++;
-                if (awake) {
-                  const fac = sFac[strain[row + x]];
-                  let a = this.gProd.get(fac);
-                  if (!a) { a = new Uint16Array(G * G); this.gProd.set(fac, a); }
-                  a[g]++;
-                }
-              }
+              if (fl & 32) tp.lys++;
+              if (fl & 256) tp.xf++;
+              if (fl & 64) { tp.bf++; if (on) gBf[g]++; }
+              if (fl & 8) { tp.prod++; if (on) perFac(this.gProd, fac)[g]++; }
             }
           }
           free[g]--;
@@ -797,17 +1024,20 @@
     }
 
     sample() {
-      let s = 0, ph = 0;
+      let s = 0, ph = 0, pt = 0, b = 0, pr = 0;
       const d = DRUGS.map(() => 0);
       for (let k = 0; k < this.S.length; k++) {
         if (!this.gInside[k]) continue;
         s += this.S[k];
         ph += this.P[k];
+        pt += this.Q[k];
+        b += this.B[k];
+        pr += this.R[k];
         for (let n = 0; n < ND; n++) d[n] += this.drug[n][k];
       }
       if (this.alive > this.maxAlive) this.maxAlive = this.alive;
       this.history.push({
-        t: this.t, n: this.alive, p: this.dormant, ph: ph * COARSE * COARSE, i: this.infected, s: s / this.gCount, d: d.map((v) => v / this.gCount),
+        t: this.t, n: this.alive, p: this.dormant, ph: ph * COARSE * COARSE, pt: pt * COARSE * COARSE, pr: pr * COARSE * COARSE + this.invaded, b: b / this.gCount, i: this.infected, s: s / this.gCount, d: d.map((v) => v / this.gCount),
         f: this.factionCount.slice(),
       });
       this.lastSample = this.t;
@@ -843,5 +1073,5 @@
     arr.set(tmp);
   }
 
-  window.PuyuSim = { Sim, EMPTY, ALIVE, DYING, COARSE, CORPSE_SEC, DRUGS, MAX_TIER, INTERACTIONS, COLLATERAL, TRAITS, PHAGE };
+  window.PuyuSim = { Sim, EMPTY, ALIVE, DYING, COARSE, CORPSE_SEC, DRUGS, MAX_TIER, INTERACTIONS, COLLATERAL, TRAITS, PHAGE, TEMPERATE, PREDATOR, DEATH_CAUSES, QS_TH, BY_INH };
 })();

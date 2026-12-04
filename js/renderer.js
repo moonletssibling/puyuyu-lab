@@ -31,9 +31,11 @@
     return colored > 20;
   }
   const TIERS = TIER_CANDIDATES.map((list) => list.find(renders) || list[list.length - 1]);
-  const EMOJIS = [...TIERS, DEATH, PERSIST, INFECTED];
+  const INVADED = ['🫠', '😵'].find(renders) || '😵'; // 捕食者に入り込まれ、中から食べられている
+  const EMOJIS = [...TIERS, DEATH, PERSIST, INFECTED, INVADED];
   const DEAD_KIND = TIERS.length + 1, PERSIST_KIND = TIERS.length + 2, INFECT_KIND = TIERS.length + 3; // state テクスチャの種類（0 は空き）
-  window.PuyuEmoji = { TIERS, DEATH, PERSIST, INFECTED };
+  const INVADED_KIND = TIERS.length + 4;
+  window.PuyuEmoji = { TIERS, DEATH, PERSIST, INFECTED, INVADED };
 
   const VS = `#version 300 es
   void main() {
@@ -48,9 +50,11 @@
   precision highp sampler2DArray;
   uniform sampler2D uState;   // R: 種類 + 強調ビット(128), G/B: 表示する番号(16bit), A: アニメ
   uniform sampler2D uField;   // R: 栄養, G/B/A: 殺・静・溶🥺剤
-  uniform sampler2D uField2;  // R: ☣️ 毒（全勢力の最大）, G: 🛡️ 分解酵素の働き
+  uniform sampler2D uField2;  // R: ☣️ 毒（全勢力の最大）, G: 🛡️ 分解酵素の働き, B: 🕷️ ファージ, A: 🫧 膜
+  uniform sampler2D uField3;  // R: 🍽️ 副産物, G: 📡 信号物質（全勢力の最大）, B: 🕸️ 溶原ファージ, A: 😈 捕食者
   uniform vec4 uShow;         // 層の表示: 栄養・殺・静・溶
-  uniform vec3 uShow2;        // 層の表示: 毒・分解酵素・ファージ
+  uniform vec4 uShow2;        // 層の表示: 毒・分解酵素・ファージ・溶原ファージ
+  uniform vec4 uShow3;        // 層の表示: 膜・副産物・信号・捕食者
   uniform sampler2DArray uAtlas;
   uniform float uL;
   uniform vec2 uRes;
@@ -118,9 +122,12 @@
 
     vec4 f = texture(uField, w / uL);
     vec4 f2 = texture(uField2, w / uL);
+    vec4 f3 = texture(uField3, w / uL);
     vec3 rich = vec3(1.0, 0.976, 0.902);
     vec3 poor = vec3(0.80, 0.78, 0.74);
     vec3 base = mix(rich, poor, uShow.x * (1.0 - smoothstep(0.0, 1.0, f.r)));
+    // 🍽️ 副産物: だいだい色のうすい色
+    base = mix(base, vec3(0.95, 0.60, 0.20), uShow3.y * clamp(f3.r, 0.0, 1.0) * 0.5);
     // 🛡️ 分解酵素: 青緑のうすい色
     base = mix(base, vec3(0.16, 0.62, 0.56), uShow2.y * clamp(f2.g, 0.0, 1.0) * 0.45);
     base = mix(base, vec3(0.61, 0.44, 0.84), uShow.y * clamp(f.g, 0.0, 0.7));
@@ -129,11 +136,6 @@
     // ☣️ 毒: 斜めの縞にして、ほかの色と重なっても見分けられるように
     float stripe = step(0.5, fract((px.x + px.y) / 12.0));
     base = mix(base, vec3(0.24, 0.30, 0.10), uShow2.x * clamp(f2.r, 0.0, 0.8) * (0.25 + 0.75 * stripe));
-    // 🕷️ ファージ: 点々（粒子のつもり）。濃いほど点が大きく濃くなる
-    vec2 dp = fract(px / 7.0) - 0.5;
-    float dotm = 1.0 - smoothstep(0.12 + 0.18 * f2.b, 0.2 + 0.18 * f2.b, length(dp));
-    base = mix(base, vec3(0.63, 0.21, 0.50), uShow2.z * clamp(f2.b * 1.2, 0.0, 0.7) * (0.1 + 0.9 * dotm));
-
     ivec2 site = ivec2(floor(w));
     vec3 col = base;
     if (site.x >= 0 && site.y >= 0 && float(site.x) < uL && float(site.y) < uL) {
@@ -165,6 +167,25 @@
         col = base * (1.0 - e.a) + clamp(e.rgb, 0.0, 1.0);
       }
     }
+
+    // ---- 前面の層（🥺 の上にかぶせて透かす）: 🥺 を襲うもの・🥺 を覆うもの ----
+    // 🫧 膜: 黄土色のうすい膜。シャーレと一緒に動く、ゆるいまだら模様（細かい粒や穴は使わない）
+    vec2 mw = w * 0.22;
+    float mar = 0.5 + 0.5 * sin(mw.x + 1.8 * sin(mw.y * 0.8)) * sin(mw.y + 1.8 * sin(mw.x * 0.7));
+    col = mix(col, vec3(0.62, 0.50, 0.26), uShow3.x * clamp(f2.a * 1.2, 0.0, 0.45) * (0.6 + 0.4 * mar));
+    // 📡 信号物質: 波線。数がそろう濃さ（しきい値）を超えると濃くなる
+    float wave = 1.0 - smoothstep(0.04, 0.11, abs(fract((px.y + 2.5 * sin(px.x / 5.0)) / 10.0) - 0.5));
+    col = mix(col, vec3(0.30, 0.62, 0.22), uShow3.z * clamp(f3.g, 0.0, 1.0) * (0.15 + 0.85 * smoothstep(0.45, 0.55, f3.g)) * 0.35 * wave);
+    // 😈 捕食者: なめらかな濃さ（ファージの点々と見分けられるように、模様はつけない）
+    col = mix(col, vec3(0.61, 0.16, 0.29), uShow3.w * clamp(f3.a * 0.75, 0.0, 0.55));
+    // 🕷️ ファージ: 点々（粒子のつもり）。濃いほど点が大きく濃くなる
+    vec2 dp = fract(px / 7.0) - 0.5;
+    float dotm = 1.0 - smoothstep(0.12 + 0.18 * f2.b, 0.2 + 0.18 * f2.b, length(dp));
+    col = mix(col, vec3(0.63, 0.21, 0.50), uShow2.z * clamp(f2.b * 1.2, 0.0, 0.65) * (0.08 + 0.92 * dotm));
+    // 🕸️ 溶原ファージ: 🕷️ と互い違いの点々
+    vec2 dq = fract((px + 3.5) / 7.0) - 0.5;
+    float dotq = 1.0 - smoothstep(0.12 + 0.18 * f3.b, 0.2 + 0.18 * f3.b, length(dq));
+    col = mix(col, vec3(0.25, 0.44, 0.56), uShow2.w * clamp(f3.b * 1.2, 0.0, 0.65) * (0.08 + 0.92 * dotq));
     outColor = vec4(col, 1.0);
   }`;
 
@@ -188,7 +209,7 @@
       this.maxSize = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_VIEWPORT_DIMS)[0]);
       this.prog = link(gl, VS, FS);
       this.u = {};
-      for (const name of ['uState', 'uField', 'uField2', 'uAtlas', 'uL', 'uRes', 'uCam', 'uSpp', 'uDishR', 'uShow', 'uShow2', 'uSel', 'uLabel', 'uChart', 'uChartR', 'uChartOn']) {
+      for (const name of ['uState', 'uField', 'uField2', 'uField3', 'uAtlas', 'uL', 'uRes', 'uCam', 'uSpp', 'uDishR', 'uShow', 'uShow2', 'uShow3', 'uSel', 'uLabel', 'uChart', 'uChartR', 'uChartOn']) {
         this.u[name] = gl.getUniformLocation(this.prog, name);
       }
       this.vao = gl.createVertexArray();
@@ -197,6 +218,7 @@
       this.stateTex = null;
       this.fieldTex = null;
       this.field2Tex = null;
+      this.field3Tex = null;
       this.chartTex = null;
       this.L = 0;
     }
@@ -257,7 +279,7 @@
       if (this.L === L) return;
       this.L = L;
       this.G = G;
-      for (const t of [this.stateTex, this.fieldTex, this.field2Tex]) if (t) gl.deleteTexture(t);
+      for (const t of [this.stateTex, this.fieldTex, this.field2Tex, this.field3Tex]) if (t) gl.deleteTexture(t);
       this.stateTex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, this.stateTex);
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, L, L);
@@ -282,6 +304,15 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       this.field2Buf = new Uint8Array(G * G * 4);
+
+      this.field3Tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.field3Tex);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, G, G);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.field3Buf = new Uint8Array(G * G * 4);
     }
 
     // label: 'strain'（系統番号） / 'faction'（勢力番号） / 'none'
@@ -309,7 +340,8 @@
         const age = clock - anim[i];
         if (o === 1) {
           buf[p] = dorm[i] ? PERSIST_KIND | (kindByte[sid] & 128)
-            : inf[i] ? INFECT_KIND | (kindByte[sid] & 128) : kindByte[sid];
+            : inf[i] === 3 ? INVADED_KIND | (kindByte[sid] & 128)
+              : inf[i] ? INFECT_KIND | (kindByte[sid] & 128) : kindByte[sid];
           buf[p + 1] = numLo[sid];
           buf[p + 2] = numHi[sid];
           buf[p + 3] = Math.min(255, (age / popSec) * 255);
@@ -342,12 +374,28 @@
         f2[p] = lg(tx);
         f2[p + 1] = Math.min(255, (enz[k] / cells) * 255);
         f2[p + 2] = Math.min(255, (Math.log2(1 + sim.P[k]) / 6) * 255); // 1マスあたり 0〜63 粒子
+        f2[p + 3] = Math.min(255, (sim.M[k] / 2) * 255);
       }
       gl.bindTexture(gl.TEXTURE_2D, this.field2Tex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, G, G, gl.RGBA, gl.UNSIGNED_BYTE, f2);
+
+      // 🍽️ 副産物（増殖を妨げ始める量で最大）、📡 信号（しきい値の2倍で最大）、🕸️ 溶原ファージ
+      const f3 = this.field3Buf, ais = [...sim.ai.values()];
+      const { QS_TH, BY_INH } = window.PuyuSim;
+      const bRef = BY_INH * Math.max(0.2, sim.cfg.nutrient) * 0.5;
+      for (let k = 0, p = 0; k < G * G; k++, p += 4) {
+        let a = 0;
+        for (const A of ais) if (A[k] > a) a = A[k];
+        f3[p] = Math.min(255, (sim.B[k] / bRef) * 255);
+        f3[p + 1] = Math.min(255, (a / (2 * QS_TH)) * 255);
+        f3[p + 2] = Math.min(255, (Math.log2(1 + sim.Q[k]) / 6) * 255);
+        f3[p + 3] = Math.min(255, (Math.log2(1 + sim.R[k] * 4) / 5) * 255); // 1マスあたり 0〜8 匹
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.field3Tex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, G, G, gl.RGBA, gl.UNSIGNED_BYTE, f3);
     }
 
-    // opts: { layers: [栄養, 殺, 静, 溶, 毒, 分解酵素, ファージ] の表示（真偽）, sel, label, target: 画像保存用の描画先 }
+    // opts: { layers: [栄養, 殺, 静, 溶, 毒, 分解酵素, ファージ, 溶原ファージ, 膜, 副産物, 信号, 捕食者] の表示（真偽）, sel, label, target: 画像保存用の描画先 }
     // cam.spp は CSS ピクセルあたりのサイト数。size を指定したときはデバイスピクセルあたり
     draw(sim, cam, opts) {
       const gl = this.gl, c = this.canvas;
@@ -374,6 +422,8 @@
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.fieldTex);
       gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.field2Tex);
       gl.uniform1i(this.u.uField2, 3);
+      gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D, this.field3Tex);
+      gl.uniform1i(this.u.uField3, 5);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlas);
       gl.uniform1i(this.u.uState, 0);
       gl.uniform1i(this.u.uField, 1);
@@ -385,7 +435,8 @@
       gl.uniform1f(this.u.uDishR, sim.dishR + 0.5);
       const ly = (opts.layers || []).map((v) => (v ? 1 : 0));
       gl.uniform4f(this.u.uShow, ly[0] || 0, ly[1] || 0, ly[2] || 0, ly[3] || 0);
-      gl.uniform3f(this.u.uShow2, ly[4] || 0, ly[5] || 0, ly[6] || 0);
+      gl.uniform4f(this.u.uShow2, ly[4] || 0, ly[5] || 0, ly[6] || 0, ly[7] || 0);
+      gl.uniform4f(this.u.uShow3, ly[8] || 0, ly[9] || 0, ly[10] || 0, ly[11] || 0);
       gl.uniform1f(this.u.uSel, opts.sel ? 1 : 0);
       gl.uniform1f(this.u.uLabel, opts.label && opts.label !== 'none' ? 1 : 0);
       const cr = opts.chart && this.chartTex ? opts.chart : null;
