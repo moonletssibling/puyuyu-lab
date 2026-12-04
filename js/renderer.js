@@ -7,9 +7,10 @@
 
   // 耐性の段階ごとの表情（低い → 高い）。フォントに無い絵文字は次の候補を使う
   const TIER_CANDIDATES = [
-    ['🥺'], ['😎'], ['😁'], ['🫪', '😵‍💫', '😬'], ['😠'], ['😡'], ['👽'], ['👹'], ['👺'],
+    ['🥺'], ['😎'], ['😁'], ['🫪', '😵‍💫', '😬'], ['😠'], ['😡'], ['👽'], ['👹'], ['👺'], ['🤖'], ['🌝'],
   ];
   const DEATH = '😭';
+  const PERSIST = '😔'; // 休眠中の持続菌（耐性の段階に関係なくこの顔）
   const ATLAS = 128;
   const FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 
@@ -29,8 +30,9 @@
     return colored > 20;
   }
   const TIERS = TIER_CANDIDATES.map((list) => list.find(renders) || list[list.length - 1]);
-  const EMOJIS = [...TIERS, DEATH];
-  window.PuyuEmoji = { TIERS, DEATH };
+  const EMOJIS = [...TIERS, DEATH, PERSIST];
+  const DEAD_KIND = TIERS.length + 1, PERSIST_KIND = TIERS.length + 2; // state テクスチャの種類（0 は空き）
+  window.PuyuEmoji = { TIERS, DEATH, PERSIST };
 
   const VS = `#version 300 es
   void main() {
@@ -44,14 +46,16 @@
   precision highp float;
   precision highp sampler2DArray;
   uniform sampler2D uState;   // R: 種類 + 強調ビット(128), G/B: 表示する番号(16bit), A: アニメ
-  uniform sampler2D uField;
+  uniform sampler2D uField;   // R: 栄養, G/B/A: 殺・静・溶🥺剤
+  uniform sampler2D uField2;  // R: ☣️ 毒（全勢力の最大）, G: 🛡️ 分解酵素の働き
+  uniform vec4 uShow;         // 層の表示: 栄養・殺・静・溶
+  uniform vec2 uShow2;        // 層の表示: 毒・分解酵素
   uniform sampler2DArray uAtlas;
   uniform float uL;
   uniform vec2 uRes;
   uniform vec2 uCam;     // 画面中央のワールド座標（サイト単位）
   uniform float uSpp;    // 1ピクセルあたりのサイト数
   uniform float uDishR;
-  uniform float uShowField;
   uniform float uSel;    // 系統を選択中なら 1
   uniform float uLabel;  // 番号を表示するなら 1
   out vec4 outColor;
@@ -98,12 +102,18 @@
     if (r > uDishR) { outColor = vec4(0.78, 0.77, 0.74, 1.0); return; }
 
     vec4 f = texture(uField, w / uL);
+    vec4 f2 = texture(uField2, w / uL);
     vec3 rich = vec3(1.0, 0.976, 0.902);
     vec3 poor = vec3(0.80, 0.78, 0.74);
-    vec3 base = mix(rich, poor, uShowField * (1.0 - smoothstep(0.0, 1.0, f.r)));
-    base = mix(base, vec3(0.61, 0.44, 0.84), uShowField * clamp(f.g, 0.0, 0.7));
-    base = mix(base, vec3(0.23, 0.56, 0.84), uShowField * clamp(f.b, 0.0, 0.7));
-    base = mix(base, vec3(0.88, 0.32, 0.35), uShowField * clamp(f.a, 0.0, 0.7));
+    vec3 base = mix(rich, poor, uShow.x * (1.0 - smoothstep(0.0, 1.0, f.r)));
+    // 🛡️ 分解酵素: 青緑のうすい色
+    base = mix(base, vec3(0.16, 0.62, 0.56), uShow2.y * clamp(f2.g, 0.0, 1.0) * 0.45);
+    base = mix(base, vec3(0.61, 0.44, 0.84), uShow.y * clamp(f.g, 0.0, 0.7));
+    base = mix(base, vec3(0.23, 0.56, 0.84), uShow.z * clamp(f.b, 0.0, 0.7));
+    base = mix(base, vec3(0.88, 0.32, 0.35), uShow.w * clamp(f.a, 0.0, 0.7));
+    // ☣️ 毒: 斜めの縞にして、ほかの色と重なっても見分けられるように
+    float stripe = step(0.5, fract((px.x + px.y) / 12.0));
+    base = mix(base, vec3(0.24, 0.30, 0.10), uShow2.x * clamp(f2.r, 0.0, 0.8) * (0.25 + 0.75 * stripe));
 
     ivec2 site = ivec2(floor(w));
     vec3 col = base;
@@ -113,7 +123,7 @@
       int kind = raw & 127;
       bool hi = raw >= 128;
       if (kind > 0) {
-        bool dying = kind == ${EMOJIS.length};
+        bool dying = kind == ${DEAD_KIND};
         float s = dying ? mix(1.0, 0.6, st.a) : mix(0.55, 1.0, easeOutBack(st.a));
         vec2 cell = fract(w);
         vec2 local = (cell - 0.5) / s + 0.5;
@@ -145,10 +155,21 @@
       const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
       if (!gl) throw new Error('WebGL2 が使えないブラウザです');
       this.gl = gl;
+      // スマホでブラウザを離れると GPU のメモリが解放され、描画の文脈（コンテキスト）が失われることがある。
+      // preventDefault しておくと戻ったときに復元イベントが来るので、GPU 側の資源を全部作り直す
+      canvas.addEventListener('webglcontextlost', (ev) => { ev.preventDefault(); });
+      canvas.addEventListener('webglcontextrestored', () => this.init());
+      this.init();
+    }
+
+    get lost() { return this.gl.isContextLost(); }
+
+    init() {
+      const gl = this.gl;
       this.maxSize = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_VIEWPORT_DIMS)[0]);
       this.prog = link(gl, VS, FS);
       this.u = {};
-      for (const name of ['uState', 'uField', 'uAtlas', 'uL', 'uRes', 'uCam', 'uSpp', 'uDishR', 'uShowField', 'uSel', 'uLabel']) {
+      for (const name of ['uState', 'uField', 'uField2', 'uAtlas', 'uL', 'uRes', 'uCam', 'uSpp', 'uDishR', 'uShow', 'uShow2', 'uSel', 'uLabel']) {
         this.u[name] = gl.getUniformLocation(this.prog, name);
       }
       this.vao = gl.createVertexArray();
@@ -156,11 +177,13 @@
       this.fbo = null;
       this.stateTex = null;
       this.fieldTex = null;
+      this.field2Tex = null;
       this.L = 0;
     }
 
     // Web フォントの読み込み後に数字の字形を作り直す
     rebuildAtlas() {
+      if (this.lost) return; // 復元時に作り直される
       const old = this.atlas;
       this.atlas = this.makeAtlas();
       this.gl.deleteTexture(old);
@@ -172,13 +195,22 @@
       const tex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
       gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(ATLAS) + 1, gl.RGBA8, ATLAS, ATLAS, layers);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       const c = document.createElement('canvas');
       c.width = c.height = ATLAS;
-      const x = c.getContext('2d');
+      const x = c.getContext('2d', { willReadFrequently: true });
       x.textAlign = 'center';
       x.textBaseline = 'middle';
-      const put = (layer) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, ATLAS, ATLAS, 1, gl.RGBA, gl.UNSIGNED_BYTE, c);
+      // キャンバスを直接テクスチャに渡すと、一部のスマホのブラウザでは描き換える前の絵が使い回され、
+      // 数字のレイヤーに絵文字が入ってしまうことがある。画素を読み出してから渡す（アルファは自分で乗算）
+      const px = new Uint8Array(ATLAS * ATLAS * 4);
+      const put = (layer) => {
+        const d = x.getImageData(0, 0, ATLAS, ATLAS).data;
+        for (let i = 0; i < d.length; i += 4) {
+          const a = d[i + 3] / 255;
+          px[i] = d[i] * a + 0.5; px[i + 1] = d[i + 1] * a + 0.5; px[i + 2] = d[i + 2] * a + 0.5; px[i + 3] = d[i + 3];
+        }
+        gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, layer, ATLAS, ATLAS, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      };
       EMOJIS.forEach((e, layer) => {
         x.clearRect(0, 0, ATLAS, ATLAS);
         x.font = `${ATLAS * 0.8}px ${FONT}`;
@@ -192,7 +224,6 @@
         x.fillText(String(d), ATLAS / 2, ATLAS / 2 + ATLAS * 0.04);
         put(EMOJIS.length + d);
       }
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
       gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -206,7 +237,7 @@
       if (this.L === L) return;
       this.L = L;
       this.G = G;
-      for (const t of [this.stateTex, this.fieldTex]) if (t) gl.deleteTexture(t);
+      for (const t of [this.stateTex, this.fieldTex, this.field2Tex]) if (t) gl.deleteTexture(t);
       this.stateTex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, this.stateTex);
       gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, L, L);
@@ -222,6 +253,15 @@
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       this.fieldBuf = new Uint8Array(G * G * 4);
+
+      this.field2Tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, this.field2Tex);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, G, G);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      this.field2Buf = new Uint8Array(G * G * 4);
     }
 
     // label: 'strain'（系統番号） / 'faction'（勢力番号） / 'none'
@@ -239,7 +279,8 @@
         numLo[k] = num & 255;
         numHi[k] = (num >> 8) & 255;
       }
-      const deadKind = EMOJIS.length;
+      const deadKind = DEAD_KIND;
+      const dorm = sim.dorm;
       const popSec = Math.max(0.03, Math.min(0.25, 0.3 * sim.cfg.td / sim.cfg.speed)), corpse = window.PuyuSim.CORPSE_SEC;
       for (let i = 0, p = 0; i < L * L; i++, p += 4) {
         const o = occ[i];
@@ -247,7 +288,7 @@
         const sid = strain[i];
         const age = clock - anim[i];
         if (o === 1) {
-          buf[p] = kindByte[sid];
+          buf[p] = dorm[i] ? PERSIST_KIND | (kindByte[sid] & 128) : kindByte[sid];
           buf[p + 1] = numLo[sid];
           buf[p + 2] = numHi[sid];
           buf[p + 3] = Math.min(255, (age / popSec) * 255);
@@ -271,12 +312,24 @@
       }
       gl.bindTexture(gl.TEXTURE_2D, this.fieldTex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, G, G, gl.RGBA, gl.UNSIGNED_BYTE, fb);
+
+      // ☣️ 毒（勢力ごとの濃度の最大）と 🛡️ 分解酵素の働き（粗格子のうち酵素持ちが起きている割合）
+      const f2 = this.field2Buf, toxes = [...sim.tox.values()], enz = sim.gEnz, cells = window.PuyuSim.COARSE ** 2;
+      for (let k = 0, p = 0; k < G * G; k++, p += 4) {
+        let tx = 0;
+        for (const T of toxes) if (T[k] > tx) tx = T[k];
+        f2[p] = lg(tx);
+        f2[p + 1] = Math.min(255, (enz[k] / cells) * 255);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.field2Tex);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, G, G, gl.RGBA, gl.UNSIGNED_BYTE, f2);
     }
 
-    // opts: { showField, sel, label, size: 画像保存用に描画サイズ（ピクセル）を指定 }
+    // opts: { layers: [栄養, 殺, 静, 溶, 毒, 分解酵素] の表示（真偽）, sel, label, target: 画像保存用の描画先 }
     // cam.spp は CSS ピクセルあたりのサイト数。size を指定したときはデバイスピクセルあたり
     draw(sim, cam, opts) {
       const gl = this.gl, c = this.canvas;
+      if (gl.isContextLost()) return;
       let w, h, spp;
       if (opts.target) {
         // 画像保存用: 画面外のフレームバッファに描く
@@ -297,6 +350,8 @@
       gl.bindVertexArray(this.vao);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.stateTex);
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.fieldTex);
+      gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, this.field2Tex);
+      gl.uniform1i(this.u.uField2, 3);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.atlas);
       gl.uniform1i(this.u.uState, 0);
       gl.uniform1i(this.u.uField, 1);
@@ -306,7 +361,9 @@
       gl.uniform2f(this.u.uCam, cam.x, cam.y);
       gl.uniform1f(this.u.uSpp, spp);
       gl.uniform1f(this.u.uDishR, sim.dishR + 0.5);
-      gl.uniform1f(this.u.uShowField, opts.showField ? 1 : 0);
+      const ly = (opts.layers || []).map((v) => (v ? 1 : 0));
+      gl.uniform4f(this.u.uShow, ly[0] || 0, ly[1] || 0, ly[2] || 0, ly[3] || 0);
+      gl.uniform2f(this.u.uShow2, ly[4] || 0, ly[5] || 0);
       gl.uniform1f(this.u.uSel, opts.sel ? 1 : 0);
       gl.uniform1f(this.u.uLabel, opts.label && opts.label !== 'none' ? 1 : 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -314,6 +371,7 @@
 
     // 今の画面をそのまま PNG に
     snapshot(sim, cam, opts) {
+      if (this.lost) return Promise.resolve(null);
       this.draw(sim, cam, opts);
       return new Promise((res) => this.canvas.toBlob(res, 'image/png'));
     }
@@ -322,6 +380,7 @@
     // WebGL の描画バッファには大きさの上限があるので、タイルに分けて画面外に描き、2D キャンバスでつなぐ
     snapshotWhole(sim, opts, pxPerSite) {
       const gl = this.gl;
+      if (this.lost) return Promise.resolve(null);
       const span = sim.L + 8;                       // シャーレ + 縁の余白（サイト）
       const size = Math.min(6144, Math.round(span * pxPerSite));
       const spp = span / size;                      // 1ピクセルあたりのサイト数

@@ -4,10 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>🥺 ぷゆゆ培養シミュレーター</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥺</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text x='50' y='50' text-anchor='middle' dominant-baseline='central' font-size='78'>🥺</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -39,13 +39,25 @@
       <div class="overlay top">
         <div class="left">
           <div class="phase" id="phase">誘導期</div>
+          <div class="scale" id="scale" title="縮尺（1マス = 🥺 1匹分）"><i></i><span></span></div>
           <button class="chip" id="selChip" hidden></button>
         </div>
         <div class="right">
           <div class="seg small">
             <button id="fitColony" title="コロニーを追いかける">🎯 追跡</button>
             <button id="fitDish" title="シャーレ全体を表示">⭕ 全体</button>
+            <button id="layerBtn" title="物質の濃さの表示（層）を選ぶ">🧫 層</button>
             <button id="shotBtn" title="画像を保存">📷</button>
+          </div>
+          <div class="menu layers" id="layerMenu" hidden>
+            <div class="menu-head">物質の濃さを色で表示</div>
+            <label><input type="checkbox" data-layer="0" checked><i style="--c:#cfcabd"></i>🍬 栄養<small>少ないほど灰色</small></label>
+            <label><input type="checkbox" data-layer="1" checked><i style="--c:#9b6fd6"></i>💊 殺🥺剤</label>
+            <label><input type="checkbox" data-layer="2" checked><i style="--c:#3b8fd6"></i>🧊 静🥺剤</label>
+            <label><input type="checkbox" data-layer="3" checked><i style="--c:#e0525a"></i>🧪 溶🥺剤</label>
+            <label><input type="checkbox" data-layer="4" checked><i class="hatch" style="--c:#3d4d1a"></i>☣️ 毒<small>斜めの縞</small></label>
+            <label><input type="checkbox" data-layer="5" checked><i style="--c:#299e8f"></i>🛡️ 分解酵素の働き</label>
+            <div class="menu-foot"><button class="small" data-layers="all">すべて</button><button class="small" data-layers="none">なし</button></div>
           </div>
           <div class="menu" id="shotMenu" hidden>
             <button id="shotView">いま見えている部分を保存</button>
@@ -56,13 +68,20 @@
       <div class="overlay bottom">
         <div class="tools seg" role="toolbar" aria-label="道具">
           <button data-tool="look" class="on" title="観察：ドラッグで移動、ホイールで拡大">🔍</button>
-          <button data-tool="plant" title="植える：クリックした場所に新しい勢力のぷゆゆを置く（勢力ごとに番号が付く）">🥺</button>
+          <button data-tool="plant" title="植える：クリックした場所に新しい勢力のぷゆゆを置く（品種を選べる。勢力ごとに番号が付く）">🥺</button>
           <span class="sep"></span>
-          <button data-tool="food" title="栄養をまく（クリック・ドラッグ）">🍬</button>
-          <button data-tool="0" title="殺🥺剤をまく（クリック・ドラッグ）">💊</button>
-          <button data-tool="1" title="静🥺剤をまく（クリック・ドラッグ）">🧊</button>
-          <button data-tool="2" title="溶🥺剤をまく（クリック・ドラッグ）">🧪</button>
+          <button data-tool="food" title="栄養を撒く（クリック・ドラッグ）">🍬</button>
+          <button data-tool="0" title="殺🥺剤を撒く（クリック・ドラッグ）">💊</button>
+          <button data-tool="1" title="静🥺剤を撒く（クリック・ドラッグ）">🧊</button>
+          <button data-tool="2" title="溶🥺剤を撒く（クリック・ドラッグ）">🧪</button>
         </div>
+        <select id="plantKind" class="plant-kind" title="植える品種" hidden>
+          <option value="">🥺 ふつうの🥺</option>
+          <option value="enz">🛡️ 分解酵素を出す</option>
+          <option value="pl">🧬 プラスミド持ち（💊耐性×8）</option>
+          <option value="mut">🎲 ミューテーター</option>
+          <option value="prod">☣️ 抗🥺物質を出す</option>
+        </select>
         <div class="tool-hint" id="toolHint"></div>
       </div>
       <div class="banner" id="banner" hidden>
@@ -91,10 +110,12 @@
         <div class="legend" id="chartLegend"></div>
       </div>
 
+      <div class="sheet" id="sheet">
+      <div class="sheet-handle" id="sheetHandle" title="上下にドラッグして開け閉め"><span></span></div>
       <nav class="tabs" role="tablist" id="tabs" title="ドラッグで並び替えできます">
         <button data-tab="tree" class="on" draggable="true">🌳 系統樹</button>
         <button data-tab="dose" draggable="true">💉 投与</button>
-        <button data-tab="map" draggable="true">🗺 分布 <span class="badge" id="pinCount" hidden></span></button>
+        <button data-tab="rank" draggable="true">🏆 順位</button>
         <button data-tab="cond" draggable="true">⚙ 条件</button>
         <button data-tab="about" draggable="true" title="しくみ">？</button>
       </nav>
@@ -107,7 +128,6 @@
             <button data-span="720">12h</button>
             <button data-span="180">3h</button>
           </div>
-          <button id="pinBtn" class="small" disabled title="系統樹で選んだ系統を「分布」タブに追加">📌 分布に追加</button>
         </div>
         <span class="summary" id="treeSummary"></span>
         <div class="tree-box">
@@ -117,16 +137,14 @@
         <div class="tiers" id="tierLegend" title="いちばん強い耐性（MIC の倍率）で表情が変わる"></div>
       </div>
 
-      <div class="card panel" data-panel="map" hidden>
-        <div class="card-head">
-          <span class="summary">系統とその子孫がいる場所。色が濃いほど多い。</span>
-          <div class="row">
-            <button id="mapTop" class="small">上位の系統で埋める</button>
-            <button id="mapClear" class="small">全部外す</button>
-          </div>
-        </div>
-        <div class="mini-grid" id="miniGrid"></div>
-        <p class="hint" id="mapEmpty">系統樹で系統を選んで「📌 分布に追加」するか、「上位の系統で埋める」を押してください（最大6つ）。</p>
+      <div class="card panel" data-panel="rank" hidden>
+        <span class="summary" id="rankSummary"></span>
+        <table class="rank">
+          <thead><tr><th>#</th><th>系統</th><th class="num">個体数</th><th>占有率</th><th class="num">1時間</th><th>耐性・性質</th></tr></thead>
+          <tbody id="rankBody"></tbody>
+        </table>
+        <div class="rank-detail" id="rankDetail" hidden></div>
+        <p class="hint">行を選択して詳細表示、シャーレ上でその系統が目立ちます。色は勢力（植えた🥺）ごと。</p>
       </div>
 
       <div class="card panel" data-panel="dose" hidden>
@@ -141,7 +159,7 @@
           <label>量 <output id="doseOut"></output>
             <input type="range" id="doseAmt" min="-2" max="6" step="0.25" value="2">
           </label>
-          <label>まき方
+          <label>撒き方
             <select id="dosePattern">
               <option value="all">全体</option>
               <option value="left">左半分</option>
@@ -167,9 +185,16 @@
         </div>
         <ul class="schedules" id="scheduleList"></ul>
         <label class="check"><input type="checkbox" id="drugFixed"> 抗🥺物質を寒天に固定する（分解も拡散もしない）</label>
-        <p class="hint">シャーレ下の 🍬💊🧊🧪 を選ぶと、ここで決めた量を筆でまけます。</p>
-        <h3>組み合わせの効果</h3>
-        <table class="combo" id="comboTable"></table>
+        <p class="hint">シャーレ下の 🍬💊🧊🧪 を選ぶと、ここで決めた量を筆で撒けます。</p>
+        <details class="fold">
+          <summary>組み合わせの効果</summary>
+          <table class="combo" id="comboTable"></table>
+        </details>
+        <details class="fold">
+          <summary>付随感受性<span class="muted">（ある薬に強くなると、別の薬に弱くなる）</span></summary>
+          <table class="combo collateral" id="collateralTable"></table>
+          <p class="hint">系統樹で MIC が 1 より小さい薬（例: 溶×.40）は、元の🥺よりよく効きます。耐性が出たら薬を切り替えてみましょう。</p>
+        </details>
       </div>
 
       <div class="card panel" data-panel="cond" hidden>
@@ -193,7 +218,7 @@
               <option value="none">表示しない</option>
             </select>
           </label>
-          <label class="check"><input type="checkbox" id="showField" checked> 栄養と薬剤を色で見せる</label>
+          <label class="check"><input type="checkbox" id="persist" checked> 持続菌 😔 をつくる（ときどき休眠して薬をやり過ごす）</label>
         </div>
         <fieldset class="danger">
         <legend>⚠ シャーレの準備</legend>
@@ -220,21 +245,51 @@
       </div>
 
       <div class="card panel about" data-panel="about" hidden>
-        <ul>
-          <li><b>誘導期</b>：植えられたぷゆゆは新しい環境に慣れるまで分裂しない。</li>
-          <li><b>対数増殖期</b>：倍加時間ごとに数が2倍。対数軸のグラフでは直線になる。</li>
-          <li><b>定常期</b>：栄養が足りなくなる（Monod 式）か、場所がなくなると増えなくなる。</li>
-          <li><b>死滅期</b>：栄養が尽きると飢えて 😭 になり消える。死骸は少しだけ栄養に戻る。</li>
-          <li><b>💊 殺🥺剤</b>：分裂しようとしている🥺を殺す。休眠中や 🧊 で止まっている🥺には効きにくい。</li>
-          <li><b>🧊 静🥺剤</b>：分裂を止めるだけで殺さない。長持ち。殺🥺剤との併用は逆効果になることも。</li>
-          <li><b>🧪 溶🥺剤</b>：休眠中でも殺すが効きは穏やか。すぐ分解される。</li>
-          <li><b>変異と耐性</b>：分裂のときにまれに変異し、どれか1種類への耐性（MIC）が上がる。いちばん強い耐性に応じて表情が変わる。耐性が高いほど増殖は遅い。拡大すると顔の右下に系統番号が出る。</li>
-          <li><b>組み合わせ</b>：💊+🧊 は拮抗（効きが落ちる）、💊+🧪 は相乗（よく効く）。詳しくは 💉投与 タブ。</li>
-          <li><b>寒天培地</b>では娘ぷゆゆが隣を押しのけて置かれるので、大きいコロニーは外側から育つ。<b>液体培養</b>では全体が均一に混ざる。</li>
-          <li><b>操作</b>：ホイールで拡大縮小、🔍 でドラッグ移動、スペースキーで再生・一時停止。系統樹の枝をクリックすると、その子孫だけがシャーレ上で目立つ。系統樹もホイールで時間軸を拡大、ドラッグで移動、ダブルクリックで全期間。</li>
-          <li><b>📷</b>：いま見えている部分か、シャーレ全体（高解像度）を PNG で保存。</li>
-        </ul>
+        <details class="fold" open>
+          <summary>増え方の段階</summary>
+          <ul>
+            <li><b>誘導期</b>：植えられたぷゆゆは、新しい環境に慣れるまで分裂しない。</li>
+            <li><b>対数増殖期</b>：倍加時間ごとに数が2倍になる。対数軸のグラフでは直線になる。</li>
+            <li><b>定常期</b>：栄養が足りなくなる（Monod 式）か場所がなくなると、増えなくなる。</li>
+            <li><b>死滅期</b>：栄養が尽きると飢えて 😭 になり、消える。死骸は少しだけ栄養に戻る。</li>
+            <li><b>寒天培地</b>では、娘ぷゆゆが隣を押しのけて置かれる。そのため大きいコロニーは外側から育つ。<b>液体培養</b>では全体が均一に混ざる。</li>
+          </ul>
+        </details>
+        <details class="fold">
+          <summary>抗🥺物質</summary>
+          <ul>
+            <li><b>💊 殺🥺剤</b>：分裂しようとしている🥺を殺す。休眠中の🥺や、🧊 で止まっている🥺には効きにくい。</li>
+            <li><b>🧊 静🥺剤</b>：分裂を止めるだけで殺さない。長持ちする。殺🥺剤と一緒に使うと逆効果になることもある。</li>
+            <li><b>🧪 溶🥺剤</b>：休眠中でも殺すが、効きは穏やか。すぐ分解される。</li>
+            <li><b>組み合わせ</b>：💊+🧊 は拮抗（効きが落ちる）、💊+🧪 は相乗（よく効く）。詳しくは 💉投与 タブ。</li>
+            <li><b>付随感受性</b>：ある薬に強くなると、別の薬に弱くなることがある（系統樹で MIC が 1 未満の薬）。耐性が出たら、薬を切り替えると効く。</li>
+          </ul>
+        </details>
+        <details class="fold">
+          <summary>耐性・休眠・系統の性質</summary>
+          <ul>
+            <li><b>変異と耐性</b>：分裂のときにまれに変異し、どれか1種類の薬への耐性（MIC）が上がる。いちばん強い耐性に応じて表情が変わる。耐性が高いほど増殖は遅い。拡大すると、顔の右下に系統番号が出る。</li>
+            <li><b>😔 持続菌</b>：遺伝ではなく「状態」。ときどき休眠して分裂をやめ、💊 や飢えをやり過ごす。薬にさらされると休眠する🥺が増え、栄養があればそのうち目を覚まして増え直す。🧪 は休眠中でも効く。（本物の割合はもっと小さい。見えるように多めにしている）</li>
+            <li>🛡️ <b>分解酵素</b>：周りの 💊 を分解する。近くにいるだけの🥺も守られる（ただ乗り）。</li>
+            <li>🧬 <b>プラスミド</b>：耐性遺伝子が乗った小さな環状 DNA。触れた🥺へ、勢力をまたいで耐性ごと移る。分裂のときにまれに失う。</li>
+            <li>🎲 <b>ミューテーター</b>：変異率が 100 倍。薬が多いとすぐ耐性が出て有利だが、生きられない子（😭）も生まれるので、普段は損。</li>
+            <li>☣️ <b>抗🥺物質を出す</b>：自分の勢力以外を殺す毒を出す。周りに他の勢力が入れない帯ができる。毒を作るのにコストがかかる。</li>
+            <li>系統の性質は変異でまれに手に入る。🥺 で植えるときに品種として選ぶこともできる。系統樹では番号の横にアイコンが出る。</li>
+          </ul>
+        </details>
+        <details class="fold">
+          <summary>操作</summary>
+          <ul>
+            <li><b>シャーレ</b>：ホイール（スマホはピンチ）で拡大縮小。🔍 を選ぶとドラッグで移動できる。スペースキーで再生・一時停止。</li>
+            <li><b>🧫 層</b>：栄養・薬・毒・分解酵素のうち、どの濃さを色で見せるかを選ぶ。</li>
+            <li><b>系統樹</b>：枝をクリックすると、その子孫だけがシャーレ上で目立つ。ホイールで時間軸を拡大、ドラッグで移動、ダブルクリックで全期間に戻る。</li>
+            <li><b>🏆 順位</b>：個体数の多い勢力の上位10。行を選ぶと、その勢力が目立つ。</li>
+            <li><b>タブ</b>：ドラッグで並び替えられる（スマホは長押ししてから横に動かす）。スマホではタブを押すと下から引き出せ、つまみを上下にドラッグして高さを変えられる。</li>
+            <li><b>📷</b>：いま見えている部分か、シャーレ全体（高解像度）を PNG で保存する。</li>
+          </ul>
+        </details>
       </div>
+      </div><!-- .sheet -->
     </aside>
   </main>
 </div>
@@ -243,7 +298,6 @@
   <script src="js/renderer.js"></script>
   <script src="js/chart.js"></script>
   <script src="js/tree.js"></script>
-  <script src="js/minimap.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

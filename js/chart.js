@@ -63,9 +63,12 @@
     ctx.strokeStyle = '#e6e3dc';
     ctx.lineWidth = dpr;
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    const yt = opts.log
+    // グラフが低いときは目盛りを間引いて、文字が重ならないようにする
+    const room = Math.max(1, Math.floor(ph / (16 * dpr)));
+    let yt = opts.log
       ? Array.from({ length: Math.floor(Math.log10(nMax)) + 1 }, (_, i) => 10 ** i)
-      : niceTicks(nMax, 4);
+      : niceTicks(nMax, Math.min(4, room));
+    if (yt.length > room) { const k = Math.ceil(yt.length / room); yt = yt.filter((_, i) => i % k === 0); }
     for (const v of yt) {
       const y = yN(v);
       ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
@@ -96,6 +99,8 @@
     window.PuyuSim.DRUGS.forEach((d, k) => {
       if (hist.some((p) => p.d[k] > 0.01)) line(d.color, 1.5, (p) => yR(p.d[k], dMax), [4, 3]);
     });
+    // 持続菌（休眠中）の数。個体数と同じ軸
+    if (hist.some((p) => p.p > 0)) line('#8a6d3b', 1.5, (p) => (p.p > 0 || !opts.log ? yN(p.p || 0) : null), [2, 2]);
     line('#e2725b', 2.5, (p) => yN(p.n));
 
     if (hist.length) {

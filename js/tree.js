@@ -1,6 +1,6 @@
 // 系統樹（Canvas2D）
 // 横軸 = 時間。1系統 = 1本の横線（誕生 → 絶滅 or 現在）。
-// 枝の太さ = 個体数、色 = 勢力、線の先に 表情・系統番号・耐性。絶滅した枝は薄く。
+// 枝の太さは一定、色 = 勢力、線の先に 表情・系統番号・耐性。絶滅した枝は薄く。
 // ホイールで時間軸を拡大縮小、ドラッグで移動、ダブルクリックで全期間に戻す。
 (function () {
   'use strict';
@@ -12,10 +12,22 @@
     return window.PuyuChart.factionColor(s.faction, alpha);
   }
 
+  // 系統の性質のアイコン（🛡️🧬🎲☣️）
+  function traitIcons(s) {
+    const { TRAITS } = window.PuyuSim;
+    return Object.keys(TRAITS).filter((k) => s[k]).map((k) => TRAITS[k].icon).join('');
+  }
+
   function micLabel(s) {
     const { DRUGS } = window.PuyuSim;
     const parts = [];
-    s.mic.forEach((m, k) => { if (m >= 1.05) parts.push(`${DRUGS[k].short}×${m < 10 ? m.toFixed(1) : Math.round(m)}`); });
+    const icons = traitIcons(s);
+    if (icons) parts.push(icons);
+    // 1 より大きい = 耐性、1 より小さい = 付随感受性（元より効く）
+    s.mic.forEach((m, k) => {
+      if (m >= 1.05) parts.push(`${DRUGS[k].short}×${m < 10 ? m.toFixed(1) : Math.round(m)}`);
+      else if (m <= 0.95) parts.push(`${DRUGS[k].short}×${m.toFixed(2).replace(/^0/, '')}`);
+    });
     return parts.join(' ');
   }
 
@@ -174,8 +186,8 @@
       const span = Math.max(1e-6, t1 - t0);
       const xOf = (t) => pad.l + pw * Math.min(1.02, Math.max(-0.02, (t - t0) / span));
       const yOf = (i) => pad.t + rh * (i + 0.5);
-      const ref = Math.log(1 + Math.max(1, sim.maxAlive));
-      const thick = (n) => Math.max(1 * dpr, Math.min(rh * 0.8, (rh * 0.8) * Math.log(1 + n) / ref));
+      // 枝の太さは個体数によらず一定（細いと選びにくく、太いと隣と重なる）
+      const branchW = Math.max(1.5 * dpr, Math.min(rh * 0.45, 3.5 * dpr));
       const sel = selected != null ? sim.descendants(selected) : null;
       const rowOf = new Map(rows.map((r, i) => [r.s.id, i]));
 
@@ -211,7 +223,7 @@
           ctx.beginPath(); ctx.moveTo(x0, yOf(rowOf.get(s.parent))); ctx.lineTo(x0, y); ctx.stroke();
         }
         ctx.strokeStyle = strainColor(s, a);
-        ctx.lineWidth = thick(alive ? s.count : s.peak);
+        ctx.lineWidth = branchW;
         ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
       });
@@ -272,8 +284,23 @@
       ` <span class="muted">勢力${s.faction}${s.parent >= 0 ? ` ・ 親 #${s.parent}` : ' ・ 祖先'}</span><br>` +
       `${s.count > 0 ? `${s.count.toLocaleString()}匹（${share.toFixed(1)}%）` : `絶滅（${fmtTime(s.died)}）`}` +
       ` ・ 最大 ${s.peak.toLocaleString()}匹<br>` +
-      DRUGS.map((d, k) => `${d.icon}×${s.mic[k].toFixed(1)}`).join(' ') +
-      ` ・ 増殖 ${((1 / s.tdF) * 100).toFixed(0)}% ・ ${fmtTime(s.born)} 誕生`;
+      DRUGS.map((d, k) => `${d.icon}×${s.mic[k] < 1 ? s.mic[k].toFixed(2) : s.mic[k].toFixed(1)}`).join(' ') +
+      ` ・ 増殖 ${((1 / s.tdF) * 100).toFixed(0)}% ・ ${fmtTime(s.born)} 誕生` +
+      traitLines(sim, s);
+  }
+
+  function traitLines(sim, s) {
+    const { TRAITS, DRUGS } = window.PuyuSim;
+    const out = [];
+    if (s.enz) out.push(`${TRAITS.enz.icon} 分解酵素：周りの 💊 を分解する`);
+    if (s.pl) {
+      const d = DRUGS[s.pl.k];
+      out.push(`${TRAITS.pl.icon} プラスミド P${s.pl.id}（${d.icon}×${s.pl.f.toFixed(1)}）` +
+        (s.hgt >= 0 ? `：勢力${sim.strains[s.hgt].faction} の #${s.hgt} から受け取った` : '：ここで生まれた'));
+    }
+    if (s.mut) out.push(`${TRAITS.mut.icon} ミューテーター：変異しやすい`);
+    if (s.prod) out.push(`${TRAITS.prod.icon} 抗🥺物質を出す：ほかの勢力を寄せつけない`);
+    return out.length ? `<br>${out.join('<br>')}` : '';
   }
 
   window.PuyuTree = { Tree, strainColor, micLabel, describe };

@@ -2,13 +2,13 @@
 (function () {
   'use strict';
 
-  const { Sim, DRUGS, INTERACTIONS } = window.PuyuSim;
+  const { Sim, DRUGS, INTERACTIONS, COLLATERAL } = window.PuyuSim;
   const $ = (id) => document.getElementById(id);
   const dish = $('dish');
 
   const ui = {
     td: $('td'), lag: $('lag'), cv: $('cv'), mut: $('mut'), speed: $('speed'),
-    size: $('size'), nut: $('nut'), culture: $('culture'), showField: $('showField'),
+    size: $('size'), nut: $('nut'), culture: $('culture'),
     tdOut: $('tdOut'), lagOut: $('lagOut'), cvOut: $('cvOut'), mutOut: $('mutOut'), nutOut: $('nutOut'),
     count: $('count'), time: $('time'), deaths: $('deaths'), measuredTd: $('measuredTd'),
     phase: $('phase'), banner: $('banner'), selChip: $('selChip'), toolHint: $('toolHint'),
@@ -20,9 +20,10 @@
     scheduleList: $('scheduleList'), drugFixed: $('drugFixed'),
     bannerText: $('bannerText'), bannerClose: $('bannerClose'),
     shotBtn: $('shotBtn'), shotMenu: $('shotMenu'), shotView: $('shotView'), shotWhole: $('shotWhole'),
-    labelMode: $('labelMode'),
-    pinBtn: $('pinBtn'), pinCount: $('pinCount'), mapTop: $('mapTop'), mapClear: $('mapClear'),
-    mapEmpty: $('mapEmpty'), comboTable: $('comboTable'),
+    labelMode: $('labelMode'), plantKind: $('plantKind'),
+    layerBtn: $('layerBtn'), layerMenu: $('layerMenu'),
+    rankBody: $('rankBody'), rankDetail: $('rankDetail'), rankSummary: $('rankSummary'),
+    sheet: $('sheet'), sheetHandle: $('sheetHandle'), comboTable: $('comboTable'), collateralTable: $('collateralTable'), persist: $('persist'),
   };
 
   // シミュレーションが参照する設定（UI から直接書き換える）
@@ -36,6 +37,7 @@
     cfg.nutrient = +ui.nut.value;
     cfg.liquid = ui.culture.value === 'liquid';
     cfg.drugFixed = ui.drugFixed.checked;
+    cfg.persist = ui.persist.checked;
   }
 
   let renderer;
@@ -50,7 +52,7 @@
 
   let sim, running = false, tool = 'look', logAxis = true, lastPlantT = 0;
   let bannerDismissed = false;
-  let selected = null, selMask = null, selKey = '';
+  let selected = null, selOnly = false, selMask = null, selKey = '';
   const cam = { x: 0, y: 0, spp: 0.05, follow: 'colony' };
 
   // ---------- 投与の設定（物質ごとに量を覚えておく） ----------
@@ -75,7 +77,6 @@
     setRunning(false);
     setFollow('colony');
     select(null);
-    minimaps.clear();
     bannerDismissed = false;
     ui.banner.hidden = true;
     renderSchedules();
@@ -214,7 +215,7 @@
     if (!first && now - drag.lastApply < 60) return;
     drag.lastApply = now;
     if (tool === 'plant') {
-      if (first && sim.plant(Math.floor(p.x), Math.floor(p.y))) {
+      if (first && sim.plant(Math.floor(p.x), Math.floor(p.y), undefined, ui.plantKind.value)) {
         lastPlantT = sim.t;
         sim.census();
         bannerDismissed = false;
@@ -237,7 +238,8 @@
 
   function updateToolHint() {
     let text = '';
-    if (tool === 'plant') text = 'クリックした場所に、新しい勢力を植える';
+    ui.plantKind.hidden = tool !== 'plant';
+    if (tool === 'plant') text = 'クリックした場所に、選んだ品種の新しい勢力を植える';
     else if (tool !== 'look') {
       const what = parseWhat(tool);
       const info = whatInfo(what);
@@ -268,6 +270,7 @@
     renderSchedules();
   });
   ui.drugFixed.addEventListener('change', readCfg);
+  ui.persist.addEventListener('change', readCfg);
 
   function renderSchedules() {
     ui.scheduleList.innerHTML = '';
@@ -296,36 +299,123 @@
     tree.setRange(span ? 'last' : 'all', span);
   }));
 
-  const minimaps = new window.PuyuMiniMap.MiniMaps($('miniGrid'), (id) => select(id === selected ? null : id), (n) => {
-    ui.pinCount.hidden = !n;
-    ui.pinCount.textContent = n;
-    ui.mapEmpty.hidden = n > 0;
-    ui.pinBtn.disabled = selected == null || minimaps.has(selected);
-  });
-  ui.pinBtn.addEventListener('click', () => { minimaps.add(selected); });
-  ui.mapTop.addEventListener('click', () => { minimaps.fillTop(sim); minimaps.render(sim, selected); });
-  ui.mapClear.addEventListener('click', () => minimaps.clear());
-
-  function select(id) {
+  // 系統を選ぶ。系統樹からは子孫ごと、順位からはその系統だけをシャーレ上で目立たせる
+  function select(id, only = false) {
     selected = id;
+    selOnly = id != null && only;
     selKey = '';
-    ui.pinBtn.disabled = id == null || minimaps.has(id);
     if (id == null) {
       selMask = null;
       ui.selChip.hidden = true;
-      return;
+    } else {
+      const s = sim.strains[id];
+      ui.selChip.hidden = false;
+      ui.selChip.textContent = `${TIERS[s.tier]} 系統#${id}${selOnly ? '' : ' の子孫'} を強調中 ✕`;
     }
-    const s = sim.strains[id];
-    ui.selChip.hidden = false;
-    ui.selChip.textContent = `${TIERS[s.tier]} 系統#${id} の子孫を強調中 ✕`;
+    if (!$('tree').closest('.panel').hidden) tree.draw(sim, selected);
+    renderRanking();
   }
   ui.selChip.addEventListener('click', () => select(null));
 
   function currentSelMask() {
     if (selected == null) return null;
-    const key = `${selected}:${sim.strains.length}`;
-    if (key !== selKey) { selMask = sim.descendants(selected); selKey = key; }
+    const key = `${selected}:${selOnly}:${sim.strains.length}`;
+    if (key !== selKey) {
+      if (selOnly) { selMask = new Uint8Array(sim.strains.length); selMask[selected] = 1; }
+      else selMask = sim.descendants(selected);
+      selKey = key;
+    }
     return selMask;
+  }
+
+  // ---------- 🏆 順位（系統の上位10） ----------
+  const RANK_N = 10;
+  const rankRows = [];
+  for (let r = 0; r < RANK_N; r++) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td class="no"></td><td class="fac"><i></i><b></b></td><td class="num n"></td>' +
+      '<td class="share"><span class="sbar"><span></span></span><small></small></td><td class="num trend"></td><td class="tr"></td>';
+    tr.hidden = true;
+    ui.rankBody.appendChild(tr);
+    rankRows.push(tr);
+  }
+  // 行は作ったまま中身だけ書き換えるので、更新の途中でも押せる
+  ui.rankBody.addEventListener('click', (ev) => {
+    const tr = ev.target.closest('tr');
+    if (!tr || tr.hidden) return;
+    const id = +tr.dataset.id;
+    if (id === selected && selOnly) select(null); else select(id, true);
+  });
+
+  // 1時間前と比べるため、系統ごとの個体数を5分おきに控えておく
+  let rankSnaps = [];
+  function snapStrains() {
+    const last = rankSnaps[rankSnaps.length - 1];
+    if (last && sim.t < last.t) rankSnaps = [];                 // リセットされた
+    else if (last && sim.t - last.t < 5) return;
+    rankSnaps.push({ t: sim.t, c: Float64Array.from(sim.strains, (s) => s.count) });
+    while (rankSnaps.length > 2 && rankSnaps[1].t <= sim.t - 60) rankSnaps.shift();
+  }
+  function strainCountAgo(min) {
+    for (let i = rankSnaps.length - 1; i >= 0; i--) if (rankSnaps[i].t <= sim.t - min) return rankSnaps[i].c;
+    return null;
+  }
+
+  function renderRanking() {
+    snapStrains();
+    if ($('rankBody').closest('.panel').hidden) return;
+    const { TRAITS } = window.PuyuSim;
+    const list = sim.strains.filter((s) => s.count > 0).sort((a, b) => b.count - a.count);
+    const ago = strainCountAgo(60);
+    const total = Math.max(1, sim.alive);
+    ui.rankSummary.textContent = `生きている系統 ${list.length} / これまで ${sim.strains.length}` +
+      (list.length > RANK_N ? ` ・ 上位${RANK_N}を表示` : '');
+    rankRows.forEach((tr, r) => {
+      const s = list[r];
+      tr.hidden = !s;
+      if (!s) return;
+      tr.dataset.id = s.id;
+      tr.classList.toggle('on', s.id === selected);
+      tr.style.setProperty('--c', window.PuyuChart.factionColor(s.faction));
+      const c = tr.children;
+      c[0].textContent = r + 1;
+      c[1].querySelector('b').textContent = `${TIERS[s.tier]} #${s.id}`;
+      c[2].textContent = fmtCount(s.count);
+      c[3].querySelector('.sbar > span').style.width = `${(100 * s.count) / total}%`;
+      c[3].querySelector('small').textContent = `${((100 * s.count) / total).toFixed(1)}%`;
+      if (!ago) { c[4].textContent = '—'; c[4].className = 'num trend'; } else {
+        const before = ago[s.id];
+        if (before === undefined) { c[4].textContent = '新'; c[4].className = 'num trend up'; } else {
+          const d = s.count - before;
+          c[4].textContent = d === 0 ? '±0' : `${d > 0 ? '+' : '−'}${fmtCount(Math.abs(d))}`;
+          c[4].className = `num trend ${d > 0 ? 'up' : d < 0 ? 'down' : ''}`;
+        }
+      }
+      c[5].textContent = window.PuyuTree.micLabel(s) || '—';
+    });
+    // 選んだ系統の詳細
+    ui.rankDetail.hidden = selected == null;
+    if (selected == null) return;
+    const s = sim.strains[selected];
+    const rank = list.indexOf(s) + 1;
+    const head = `<div class="head" style="--c:${window.PuyuChart.factionColor(s.faction)}"><b>${TIERS[s.tier]} 系統#${s.id}</b>` +
+      `<span class="muted"> ・ 勢力${s.faction}` + (rank ? ` ・ ${rank}位` : '') + ` ・ ${fmtTime(s.born)}に生まれた</span></div>`;
+    if (s.count <= 0) {
+      ui.rankDetail.innerHTML = head + `<p class="muted">${s.died != null ? fmtTime(s.died) + 'に' : ''}絶滅しました（最大 ${fmtCount(s.peak)}）。</p>`;
+      return;
+    }
+    const kids = sim.descendants(s.id);
+    let kidN = 0, kidAlive = 0;
+    for (let k = 0; k < kids.length; k++) if (kids[k] && k !== s.id) { kidN++; if (sim.strains[k].count > 0) kidAlive++; }
+    const parent = s.parent >= 0 ? sim.strains[s.parent] : null;
+    ui.rankDetail.innerHTML = head +
+      `<dl>` +
+      `<dt>個体数</dt><dd>${fmtCount(s.count)}（最大 ${fmtCount(s.peak)}）</dd>` +
+      `<dt>親</dt><dd>${parent ? `${TIERS[parent.tier]} #${parent.id}` : '植えた🥺'}</dd>` +
+      `<dt>子孫</dt><dd>${kidN ? `${kidN}系統（生きている ${kidAlive}）` : 'まだいない'}</dd>` +
+      `<dt>耐性</dt><dd>${DRUGS.map((d, k) => `${d.icon}×${s.mic[k] < 1 ? s.mic[k].toFixed(2) : s.mic[k].toFixed(1)}`).join('　')}</dd>` +
+      `<dt>性質</dt><dd>${Object.keys(TRAITS).filter((k) => s[k]).map((k) => `${TRAITS[k].icon}${TRAITS[k].name}`).join('　') || 'なし'}</dd>` +
+      `</dl>`;
   }
 
   // ---------- 表示 ----------
@@ -342,7 +432,7 @@
 
   let lastSlow = 0;
   function updateStats(force) {
-    ui.count.textContent = fmtCount(sim.alive);
+    ui.count.innerHTML = fmtCount(sim.alive) + (sim.dormant > 0 ? ` <small title="うち休眠中（😔 持続菌）">😔${fmtCount(sim.dormant)}</small>` : '');
     ui.time.textContent = fmtTime(sim.t);
     ui.deaths.textContent = fmtCount(sim.deaths);
 
@@ -375,15 +465,25 @@
       const top = alive.reduce((m, s) => Math.max(m, ...s.mic), 1);
       ui.treeSummary.textContent =
         `勢力 ${factions} ・ 生きている系統 ${alive.length} / これまで ${sim.strains.length}` +
-        ` ・ 最大耐性 MIC×${top.toFixed(1)}` + (tree.hidden ? ` ・ 小さい系統 ${tree.hidden} 本は省略` : '');
+        ` ・ 最大耐性 MIC×${top.toFixed(1)}` + traitSummary() + (tree.hidden ? ` ・ 小さい系統 ${tree.hidden} 本は省略` : '');
       if (!$('tree').closest('.panel').hidden) tree.draw(sim, selected);
-      if (!$('miniGrid').closest('.panel').hidden) minimaps.render(sim, selected);
+      renderRanking();
       renderLegend();
     }
   }
 
+  // 性質を持つ🥺の数（いるものだけ）
+  function traitSummary() {
+    const { TRAITS } = window.PuyuSim;
+    const parts = Object.keys(TRAITS).filter((k) => sim.traitPop[k] > 0)
+      .map((k) => `${TRAITS[k].icon}${fmtCount(sim.traitPop[k])}`);
+    if (sim.transfers) parts.push(`🧬移動${fmtCount(sim.transfers)}回`);
+    return parts.length ? ` ・ ${parts.join(' ')}` : '';
+  }
+
   function renderLegend() {
     const items = [['個体数', '#e2725b']];
+    if (sim.history.some((p) => p.p > 0)) items.push(['😔 持続菌', '#8a6d3b']);
     items.push(['栄養', '#6b9b6b']);
     DRUGS.forEach((d, k) => { if (sim.history.some((p) => p.d[k] > 0.01)) items.push([d.name, d.color]); });
     const html = items.map(([n, c]) => `<span style="--c:${c}">${n}</span>`).join('');
@@ -410,12 +510,97 @@
     return !started || window.confirm(`${what}。\nいまの培養（${fmtTime(sim.t)}経過・${fmtCount(sim.alive)}匹）はすべて失われます。よろしいですか？`);
   }
 
+  // ---------- 🧫 層（どの物質の濃さを色で見せるか） ----------
+  // 0 栄養, 1 殺🥺剤, 2 静🥺剤, 3 溶🥺剤, 4 毒, 5 分解酵素
+  const LAYER_KEY = 'puyuyu.layers';
+  const layers = [true, true, true, true, true, true];
+  const layerBoxes = [...ui.layerMenu.querySelectorAll('[data-layer]')];
+  try {
+    const saved = JSON.parse(localStorage.getItem(LAYER_KEY) || 'null');
+    if (Array.isArray(saved)) saved.forEach((v, k) => { if (k < layers.length) layers[k] = !!v; });
+  } catch (e) { /* 保存できない環境では無視 */ }
+  const syncLayers = () => {
+    layerBoxes.forEach((b) => { b.checked = layers[+b.dataset.layer]; });
+    const n = layers.filter(Boolean).length;
+    ui.layerBtn.classList.toggle('dim', n === 0);
+    try { localStorage.setItem(LAYER_KEY, JSON.stringify(layers)); } catch (e) { /* 無視 */ }
+  };
+  layerBoxes.forEach((b) => b.addEventListener('change', () => { layers[+b.dataset.layer] = b.checked; syncLayers(); }));
+  ui.layerMenu.querySelectorAll('[data-layers]').forEach((b) => b.addEventListener('click', () => {
+    layers.fill(b.dataset.layers === 'all');
+    syncLayers();
+  }));
+  ui.layerBtn.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    ui.layerMenu.hidden = !ui.layerMenu.hidden;
+    ui.shotMenu.hidden = true;
+  });
+  document.addEventListener('click', (ev) => {
+    if (!ui.layerMenu.contains(ev.target) && ev.target !== ui.layerBtn) ui.layerMenu.hidden = true;
+  });
+  syncLayers();
+
+  // ---------- 下から引き出すパネル（スマホなど縦長の画面） ----------
+  // タブを押すと下から伸びてくる。つまみを上下にドラッグすると高さを変えられる
+  const sheetMQ = window.matchMedia('(max-width: 900px) and (orientation: portrait)');
+  const isSheet = () => sheetMQ.matches;
+  const SNAP_HALF = 0.5, SNAP_FULL = 0.86; // 画面の高さに対する割合
+  let sheetOpen = false;
+  function setSheet(frac, instant) {
+    sheetOpen = frac > 0;
+    ui.sheet.classList.toggle('open', sheetOpen);
+    ui.sheet.classList.toggle('instant', !!instant);
+    // 閉じているときはタブの帯だけが見える（CSS 側で最低限の高さを持つ）
+    ui.sheet.style.setProperty('--sheet-h', sheetOpen ? `${Math.round(frac * window.innerHeight)}px` : '');
+    if (sheetOpen) {
+      requestAnimationFrame(() => {
+        if (!$('tree').closest('.panel').hidden) tree.draw(sim, selected);
+      });
+    }
+  }
+  {
+    let drag = null;
+    const h = ui.sheetHandle;
+    h.addEventListener('pointerdown', (ev) => {
+      if (!isSheet()) return;
+      h.setPointerCapture(ev.pointerId);
+      drag = { y: ev.clientY, h0: ui.sheet.getBoundingClientRect().height, moved: false };
+    });
+    h.addEventListener('pointermove', (ev) => {
+      if (!drag) return;
+      const dy = ev.clientY - drag.y;
+      if (Math.abs(dy) > 4) drag.moved = true;
+      const hNew = Math.max(0, Math.min(window.innerHeight * SNAP_FULL, drag.h0 - dy));
+      ui.sheet.classList.add('instant', 'open');
+      ui.sheet.style.setProperty('--sheet-h', `${hNew}px`);
+    });
+    const end = (ev) => {
+      if (!drag) return;
+      const hNow = ui.sheet.getBoundingClientRect().height / window.innerHeight;
+      if (!drag.moved) setSheet(sheetOpen ? 0 : SNAP_HALF); // つまみをタップ: 開け閉め
+      else {
+        // いちばん近い高さに吸い付く（閉じる・半分・ほぼ全部）
+        const snaps = [0, SNAP_HALF, SNAP_FULL];
+        setSheet(snaps.reduce((b, v) => (Math.abs(v - hNow) < Math.abs(b - hNow) ? v : b), 0));
+      }
+      drag = null;
+    };
+    h.addEventListener('pointerup', end);
+    h.addEventListener('pointercancel', end);
+    sheetMQ.addEventListener('change', () => setSheet(0, true));
+  }
+
   // ---------- タブ ----------
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+    // スマホ縦向き: 閉じていれば開く。開いていて同じタブなら閉じる
+    if (isSheet()) {
+      if (sheetOpen && b.classList.contains('on')) { setSheet(0); return; }
+      if (!sheetOpen) setSheet(SNAP_HALF);
+    }
     document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b));
     document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.tab; });
     if (b.dataset.tab === 'tree') tree.draw(sim, selected);
-    if (b.dataset.tab === 'map') minimaps.render(sim, selected);
+    if (b.dataset.tab === 'rank') renderRanking();
   }));
 
   // タブはドラッグで並び替えられる（並びはブラウザに保存）
@@ -425,7 +610,7 @@
     const saved = JSON.parse(localStorage.getItem(TAB_KEY) || 'null');
     if (Array.isArray(saved)) {
       for (const key of saved) {
-        const b = tabsEl.querySelector(`[data-tab="${key}"]`);
+        const b = tabsEl.querySelector(`[data-tab="${key === 'map' ? 'rank' : key}"]`); // 分布 → 順位
         if (b) tabsEl.appendChild(b);
       }
     }
@@ -504,7 +689,11 @@
   ui.comboTable.innerHTML = INTERACTIONS
     .map((x) => `<tr><td>${x.pair}</td><td class="k ${x.kind}">${x.kind}</td><td>${x.text}</td></tr>`).join('');
 
-  ui.tierLegend.innerHTML = TIERS.map((e, i) => `<span><b>${e}</b> ×${2 ** i}${i === TIERS.length - 1 ? '〜' : ''}</span>`).join('');
+  ui.collateralTable.innerHTML = COLLATERAL
+    .map((x) => `<tr><td>${x.from}<br>→ ${x.to}</td><td>${x.text}</td></tr>`).join('');
+
+  ui.tierLegend.innerHTML = TIERS.map((e, i) => `<span><b>${e}</b> ×${2 ** i}${i === TIERS.length - 1 ? '〜' : ''}</span>`).join('') +
+    `<span title="休眠中は耐性の段階に関係なくこの顔"><b>${window.PuyuEmoji.PERSIST}</b> 休眠中</span>`;
 
   // ---------- ループ ----------
   let last = performance.now(), lastChart = 0;
@@ -518,6 +707,7 @@
     }
     updateCamera(false);
     renderer.draw(sim, cam, drawOpts());
+    updateScale();
     if (now - lastChart > 100) {
       lastChart = now;
       window.PuyuChart.drawChart($('chart'), sim, {
@@ -527,8 +717,22 @@
     requestAnimationFrame(frame);
   }
 
+  // 縮尺: 60〜130 ピクセルに収まる切りのよいマス数
+  const scaleEl = $('scale');
+  let scaleKey = '';
+  function updateScale() {
+    const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+    const n = steps.find((v) => v / cam.spp >= 60) || 1000;
+    const px = Math.round(n / cam.spp);
+    const key = `${n}:${px}`;
+    if (key === scaleKey) return;
+    scaleKey = key;
+    scaleEl.firstChild.style.width = `${px}px`;
+    scaleEl.lastChild.textContent = `${n} マス`;
+  }
+
   function drawOpts() {
-    return { showField: ui.showField.checked, sel: currentSelMask(), label: ui.labelMode.value };
+    return { layers, sel: currentSelMask(), label: ui.labelMode.value };
   }
 
   // ---------- 画像保存 ----------
@@ -545,7 +749,7 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  ui.shotBtn.addEventListener('click', (ev) => { ev.stopPropagation(); ui.shotMenu.hidden = !ui.shotMenu.hidden; });
+  ui.shotBtn.addEventListener('click', (ev) => { ev.stopPropagation(); ui.shotMenu.hidden = !ui.shotMenu.hidden; ui.layerMenu.hidden = true; });
   document.addEventListener('click', (ev) => { if (!ui.shotMenu.contains(ev.target)) ui.shotMenu.hidden = true; });
   ui.shotView.addEventListener('click', async () => {
     ui.shotMenu.hidden = true;
@@ -588,6 +792,44 @@
     }
   });
 
+  // ---------- ロゴとファビコン ----------
+  // 絵文字はフォントによって字面の位置や幅がまちまちで、文字のままだと上に寄ったり端が欠けたりする。
+  // いったんキャンバスに描いて実際に色の付いた範囲を測り、正方形の真ん中に置き直した画像を使う
+  function emojiIcon(e, size) {
+    const big = 128, W = big * 2;
+    const c = document.createElement('canvas');
+    c.width = c.height = W;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.font = `${big}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(e, W / 2, W / 2);
+    const d = x.getImageData(0, 0, W, W).data;
+    let x0 = W, y0 = W, x1 = -1, y1 = -1;
+    for (let y = 0; y < W; y++) for (let i = 0; i < W; i++) {
+      if (d[(y * W + i) * 4 + 3] > 8) { if (i < x0) x0 = i; if (i > x1) x1 = i; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    }
+    if (x1 < 0) return null;
+    const out = document.createElement('canvas');
+    out.width = out.height = size;
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, k = size / Math.max(w, h);
+    out.getContext('2d').drawImage(c, x0, y0, w, h, (size - w * k) / 2, (size - h * k) / 2, w * k, h * k);
+    return out;
+  }
+  {
+    const fav = emojiIcon('🥺', 64);
+    const link = document.querySelector('link[rel=icon]');
+    if (fav && link) { link.type = 'image/png'; link.href = fav.toDataURL('image/png'); }
+    const mark = document.querySelector('.brand .mark');
+    const logo = emojiIcon('🥺', 64);
+    if (mark && logo) {
+      const img = new Image();
+      img.src = logo.toDataURL('image/png');
+      img.alt = '🥺';
+      mark.textContent = '';
+      mark.appendChild(img);
+    }
+  }
+
   // Web フォントが読み込まれたら、数字バッジの字形を作り直す
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => renderer.rebuildAtlas());
 
@@ -599,5 +841,5 @@
   requestAnimationFrame(frame);
 
   // デバッグ・自動テスト用
-  window.puyu = { get sim() { return sim; }, cam, setRunning, select, minimaps, tree, renderer };
+  window.puyu = { get sim() { return sim; }, cam, setRunning, select, tree, renderer, setSheet };
 })();
