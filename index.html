@@ -16,7 +16,7 @@
     <div class="brand">
       <span class="mark">🥺</span>
       <h1>ぷゆゆ培養シミュレーター</h1>
-      <span class="code">PUYUYU CULTURE LAB</span>
+      <span class="code">PUYUYU LAB</span>
     </div>
     <div class="transport">
       <button id="playBtn" class="primary">&#x25B6;&#xFE0E; 培養開始</button>
@@ -70,10 +70,10 @@
           <button data-tool="look" class="on" title="観察：ドラッグで移動、ホイールで拡大">🔍</button>
           <button data-tool="plant" title="植える：クリックした場所に新しい勢力のぷゆゆを置く（品種を選べる。勢力ごとに番号が付く）">🥺</button>
           <span class="sep"></span>
-          <button data-tool="food" title="栄養をまく（クリック・ドラッグ）">🍬</button>
-          <button data-tool="0" title="殺🥺剤をまく（クリック・ドラッグ）">💊</button>
-          <button data-tool="1" title="静🥺剤をまく（クリック・ドラッグ）">🧊</button>
-          <button data-tool="2" title="溶🥺剤をまく（クリック・ドラッグ）">🧪</button>
+          <button data-tool="food" title="栄養を撒く（クリック・ドラッグ）">🍬</button>
+          <button data-tool="0" title="殺🥺剤を撒く（クリック・ドラッグ）">💊</button>
+          <button data-tool="1" title="静🥺剤を撒く（クリック・ドラッグ）">🧊</button>
+          <button data-tool="2" title="溶🥺剤を撒く（クリック・ドラッグ）">🧪</button>
         </div>
         <select id="plantKind" class="plant-kind" title="植える品種" hidden>
           <option value="">🥺 ふつうの🥺</option>
@@ -144,7 +144,7 @@
           <tbody id="rankBody"></tbody>
         </table>
         <div class="rank-detail" id="rankDetail" hidden></div>
-        <p class="hint">行をタップ（クリック）すると詳しく見られ、シャーレ上でその系統が目立ちます。もう一度で解除。色は勢力（植えた🥺）ごと。</p>
+        <p class="hint">行を選択して詳細表示、シャーレ上でその系統が目立ちます。色は勢力（植えた🥺）ごと。</p>
       </div>
 
       <div class="card panel" data-panel="dose" hidden>
@@ -185,7 +185,7 @@
         </div>
         <ul class="schedules" id="scheduleList"></ul>
         <label class="check"><input type="checkbox" id="drugFixed"> 抗🥺物質を寒天に固定する（分解も拡散もしない）</label>
-        <p class="hint">シャーレ下の 🍬💊🧊🧪 を選ぶと、ここで決めた量を筆でまけます。</p>
+        <p class="hint">シャーレ下の 🍬💊🧊🧪 を選ぶと、ここで決めた量を筆で撒けます。</p>
         <details class="fold">
           <summary>組み合わせの効果</summary>
           <table class="combo" id="comboTable"></table>
