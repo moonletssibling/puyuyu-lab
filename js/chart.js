@@ -35,19 +35,33 @@
 
   function drawChart(canvas, sim, opts) {
     const ctx = canvas.getContext('2d');
-    const { w, h, dpr } = fit(canvas, ctx);
-    const pad = { l: 46 * dpr, r: 10 * dpr, t: 10 * dpr, b: 24 * dpr };
+    // paper: シャーレの横の方眼紙に描く版。大きさは固定（opts.size）で、見出しと凡例もここに描く
+    const paper = opts.size || null;
+    let w, h, dpr;
+    if (paper) {
+      ({ w, h, dpr } = paper);
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    } else ({ w, h, dpr } = fit(canvas, ctx));
+    // mini: 小さい版。目盛りの文字や栄養・薬の線は省いて、個体数の形だけを見せる
+    const mini = !!opts.mini;
+    const pad = mini ? { l: 4 * dpr, r: 14 * dpr, t: 6 * dpr, b: 4 * dpr }
+      : paper ? { l: 50 * dpr, r: 16 * dpr, t: 38 * dpr, b: 46 * dpr }
+        : { l: 46 * dpr, r: 10 * dpr, t: 10 * dpr, b: 24 * dpr };
     const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
     ctx.clearRect(0, 0, w, h);
 
     const hist = sim.history;
     const tMax = Math.max(sim.t, opts.minT);
     let nMax = 10, sMax = 1e-9, dMax = 1e-9;
+    let phMax = 1;
     for (const p of hist) {
       if (p.n > nMax) nMax = p.n;
+      if (p.ph > phMax) phMax = p.ph;
       if (p.s > sMax) sMax = p.s;
       for (const v of p.d) if (v > dMax) dMax = v;
     }
+    // 対数軸ではファージの粒子数も同じ軸に載せる（🥺 の数よりずっと多くなる）
+    if (opts.log && phMax > nMax) nMax = phMax;
     nMax *= opts.log ? 2 : 1.1;
     sMax = Math.max(sMax, opts.nutrientRef) * 1.05;
     dMax = Math.max(dMax, 1) * 1.05;
@@ -72,10 +86,10 @@
     for (const v of yt) {
       const y = yN(v);
       ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(w - pad.r, y); ctx.stroke();
-      ctx.fillText(fmtN(v), pad.l - 5 * dpr, y);
+      if (!mini) ctx.fillText(fmtN(v), pad.l - 5 * dpr, y);
     }
     ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-    for (const v of niceTicks(tMax, 5)) {
+    if (!mini) for (const v of niceTicks(tMax, 5)) {
       const x = xOf(v);
       ctx.beginPath(); ctx.moveTo(x, pad.t); ctx.lineTo(x, pad.t + ph); ctx.stroke();
       ctx.fillText(fmtTime(v), x, pad.t + ph + 5 * dpr);
@@ -95,17 +109,44 @@
       ctx.stroke();
       ctx.setLineDash([]);
     };
-    line('#6b9b6b', 1.5, (p) => yR(p.s, sMax), [4, 3]);
-    window.PuyuSim.DRUGS.forEach((d, k) => {
+    if (!mini) line('#6b9b6b', 1.5, (p) => yR(p.s, sMax), [4, 3]);
+    if (!mini) window.PuyuSim.DRUGS.forEach((d, k) => {
       if (hist.some((p) => p.d[k] > 0.01)) line(d.color, 1.5, (p) => yR(p.d[k], dMax), [4, 3]);
     });
     // 持続菌（休眠中）の数。個体数と同じ軸
     if (hist.some((p) => p.p > 0)) line('#8a6d3b', 1.5, (p) => (p.p > 0 || !opts.log ? yN(p.p || 0) : null), [2, 2]);
+    // 🕷️ ファージの粒子数（対数軸では個体数と同じ軸、線形軸では自分の最大に合わせる）
+    if (hist.some((p) => p.ph > 0.5)) {
+      const c = window.PuyuSim.PHAGE.color;
+      line(c, 1.5, (p) => (opts.log ? (p.ph >= 1 ? yN(p.ph) : null) : yR(p.ph || 0, phMax * 1.05)), [1, 2.5]);
+    }
     line('#e2725b', 2.5, (p) => yN(p.n));
+
+    if (paper) {
+      // 見出し（左上）と凡例（下）
+      ctx.fillStyle = '#1f1d1a';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+      ctx.font = `600 ${15 * dpr}px 'IBM Plex Sans JP', system-ui, sans-serif`;
+      ctx.fillText('増殖曲線', pad.l, 24 * dpr);
+      const tw = ctx.measureText('増殖曲線').width;
+      ctx.font = `500 ${9 * dpr}px 'IBM Plex Sans JP', system-ui, sans-serif`;
+      ctx.fillStyle = '#76716a';
+      ctx.fillText(`GROWTH CURVE ・ ${opts.log ? '対数' : '線形'}`, pad.l + tw + 8 * dpr, 24 * dpr);
+      let x = pad.l;
+      const y = h - 12 * dpr;
+      ctx.font = `${10.5 * dpr}px 'IBM Plex Sans JP', system-ui, sans-serif`;
+      for (const [name, color] of opts.legend || []) {
+        ctx.fillStyle = color;
+        ctx.fillRect(x, y - 4 * dpr, 12 * dpr, 2 * dpr);
+        ctx.fillStyle = '#76716a';
+        ctx.fillText(name, x + 16 * dpr, y);
+        x += 16 * dpr + ctx.measureText(name).width + 14 * dpr;
+      }
+    }
 
     if (hist.length) {
       const last = hist[hist.length - 1];
-      ctx.font = `${15 * dpr}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+      ctx.font = `${(mini ? 11 : 15) * dpr}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(last.n > 0 ? '🥺' : '😭', xOf(last.t), yN(Math.max(1, last.n)));
     }

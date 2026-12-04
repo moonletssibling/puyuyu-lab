@@ -11,6 +11,7 @@
   ];
   const DEATH = '😭';
   const PERSIST = '😔'; // 休眠中の持続菌（耐性の段階に関係なくこの顔）
+  const INFECTED = '🤢'; // ファージに感染中（耐性の段階に関係なくこの顔）
   const ATLAS = 128;
   const FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 
@@ -30,9 +31,9 @@
     return colored > 20;
   }
   const TIERS = TIER_CANDIDATES.map((list) => list.find(renders) || list[list.length - 1]);
-  const EMOJIS = [...TIERS, DEATH, PERSIST];
-  const DEAD_KIND = TIERS.length + 1, PERSIST_KIND = TIERS.length + 2; // state テクスチャの種類（0 は空き）
-  window.PuyuEmoji = { TIERS, DEATH, PERSIST };
+  const EMOJIS = [...TIERS, DEATH, PERSIST, INFECTED];
+  const DEAD_KIND = TIERS.length + 1, PERSIST_KIND = TIERS.length + 2, INFECT_KIND = TIERS.length + 3; // state テクスチャの種類（0 は空き）
+  window.PuyuEmoji = { TIERS, DEATH, PERSIST, INFECTED };
 
   const VS = `#version 300 es
   void main() {
@@ -49,7 +50,7 @@
   uniform sampler2D uField;   // R: 栄養, G/B/A: 殺・静・溶🥺剤
   uniform sampler2D uField2;  // R: ☣️ 毒（全勢力の最大）, G: 🛡️ 分解酵素の働き
   uniform vec4 uShow;         // 層の表示: 栄養・殺・静・溶
-  uniform vec2 uShow2;        // 層の表示: 毒・分解酵素
+  uniform vec3 uShow2;        // 層の表示: 毒・分解酵素・ファージ
   uniform sampler2DArray uAtlas;
   uniform float uL;
   uniform vec2 uRes;
@@ -58,6 +59,9 @@
   uniform float uDishR;
   uniform float uSel;    // 系統を選択中なら 1
   uniform float uLabel;  // 番号を表示するなら 1
+  uniform sampler2D uChart; // 方眼紙に描く増殖曲線（Canvas2D で描いたもの）
+  uniform vec4 uChartR;     // 増殖曲線を置く場所（ワールド座標 x0, y0, x1, y1）
+  uniform float uChartOn;
   out vec4 outColor;
 
   float easeOutBack(float x) {
@@ -92,10 +96,21 @@
     float r = length(w - vec2(uL * 0.5));
     float rim = max(1.5, 4.0 * uSpp);
     if (r > uDishR + rim) {
-      // シャーレの外: 方眼紙
+      // シャーレの外: 方眼紙。目はシャーレと一緒に動く（拡大に合わせて 8, 16, 32… マスに切り替わる）
       vec3 page = vec3(0.965, 0.961, 0.945);
-      vec2 g = mod(px, 24.0);
-      if (g.x < 1.0 || g.y < 1.0) page = vec3(0.906, 0.898, 0.875);
+      float gs = 8.0 * exp2(max(0.0, ceil(log2(18.0 * uSpp / 8.0))));
+      vec2 gq = fract(w / gs);
+      float lw = uSpp / gs;
+      if (gq.x < lw || gq.y < lw) page = vec3(0.906, 0.898, 0.875);
+      // 増殖曲線は方眼紙に描いてある（遠くから見るとシャーレと並んで見える）
+      if (uChartOn > 0.5) {
+        vec2 sz = uChartR.zw - uChartR.xy;
+        vec2 cuv = (w - uChartR.xy) / sz;
+        if (all(greaterThanEqual(cuv, vec2(0.0))) && all(lessThanEqual(cuv, vec2(1.0)))) {
+          vec4 cc = textureGrad(uChart, cuv, gx / sz, gy / sz); // アルファ乗算済み
+          page = page * (1.0 - cc.a) + cc.rgb;
+        }
+      }
       outColor = vec4(page, 1.0);
       return;
     }
@@ -114,6 +129,10 @@
     // ☣️ 毒: 斜めの縞にして、ほかの色と重なっても見分けられるように
     float stripe = step(0.5, fract((px.x + px.y) / 12.0));
     base = mix(base, vec3(0.24, 0.30, 0.10), uShow2.x * clamp(f2.r, 0.0, 0.8) * (0.25 + 0.75 * stripe));
+    // 🕷️ ファージ: 点々（粒子のつもり）。濃いほど点が大きく濃くなる
+    vec2 dp = fract(px / 7.0) - 0.5;
+    float dotm = 1.0 - smoothstep(0.12 + 0.18 * f2.b, 0.2 + 0.18 * f2.b, length(dp));
+    base = mix(base, vec3(0.63, 0.21, 0.50), uShow2.z * clamp(f2.b * 1.2, 0.0, 0.7) * (0.1 + 0.9 * dotm));
 
     ivec2 site = ivec2(floor(w));
     vec3 col = base;
@@ -169,7 +188,7 @@
       this.maxSize = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_VIEWPORT_DIMS)[0]);
       this.prog = link(gl, VS, FS);
       this.u = {};
-      for (const name of ['uState', 'uField', 'uField2', 'uAtlas', 'uL', 'uRes', 'uCam', 'uSpp', 'uDishR', 'uShow', 'uShow2', 'uSel', 'uLabel']) {
+      for (const name of ['uState', 'uField', 'uField2', 'uAtlas', 'uL', 'uRes', 'uCam', 'uSpp', 'uDishR', 'uShow', 'uShow2', 'uSel', 'uLabel', 'uChart', 'uChartR', 'uChartOn']) {
         this.u[name] = gl.getUniformLocation(this.prog, name);
       }
       this.vao = gl.createVertexArray();
@@ -178,6 +197,7 @@
       this.stateTex = null;
       this.fieldTex = null;
       this.field2Tex = null;
+      this.chartTex = null;
       this.L = 0;
     }
 
@@ -280,7 +300,7 @@
         numHi[k] = (num >> 8) & 255;
       }
       const deadKind = DEAD_KIND;
-      const dorm = sim.dorm;
+      const dorm = sim.dorm, inf = sim.inf;
       const popSec = Math.max(0.03, Math.min(0.25, 0.3 * sim.cfg.td / sim.cfg.speed)), corpse = window.PuyuSim.CORPSE_SEC;
       for (let i = 0, p = 0; i < L * L; i++, p += 4) {
         const o = occ[i];
@@ -288,7 +308,8 @@
         const sid = strain[i];
         const age = clock - anim[i];
         if (o === 1) {
-          buf[p] = dorm[i] ? PERSIST_KIND | (kindByte[sid] & 128) : kindByte[sid];
+          buf[p] = dorm[i] ? PERSIST_KIND | (kindByte[sid] & 128)
+            : inf[i] ? INFECT_KIND | (kindByte[sid] & 128) : kindByte[sid];
           buf[p + 1] = numLo[sid];
           buf[p + 2] = numHi[sid];
           buf[p + 3] = Math.min(255, (age / popSec) * 255);
@@ -320,12 +341,13 @@
         for (const T of toxes) if (T[k] > tx) tx = T[k];
         f2[p] = lg(tx);
         f2[p + 1] = Math.min(255, (enz[k] / cells) * 255);
+        f2[p + 2] = Math.min(255, (Math.log2(1 + sim.P[k]) / 6) * 255); // 1マスあたり 0〜63 粒子
       }
       gl.bindTexture(gl.TEXTURE_2D, this.field2Tex);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, G, G, gl.RGBA, gl.UNSIGNED_BYTE, f2);
     }
 
-    // opts: { layers: [栄養, 殺, 静, 溶, 毒, 分解酵素] の表示（真偽）, sel, label, target: 画像保存用の描画先 }
+    // opts: { layers: [栄養, 殺, 静, 溶, 毒, 分解酵素, ファージ] の表示（真偽）, sel, label, target: 画像保存用の描画先 }
     // cam.spp は CSS ピクセルあたりのサイト数。size を指定したときはデバイスピクセルあたり
     draw(sim, cam, opts) {
       const gl = this.gl, c = this.canvas;
@@ -363,10 +385,34 @@
       gl.uniform1f(this.u.uDishR, sim.dishR + 0.5);
       const ly = (opts.layers || []).map((v) => (v ? 1 : 0));
       gl.uniform4f(this.u.uShow, ly[0] || 0, ly[1] || 0, ly[2] || 0, ly[3] || 0);
-      gl.uniform2f(this.u.uShow2, ly[4] || 0, ly[5] || 0);
+      gl.uniform3f(this.u.uShow2, ly[4] || 0, ly[5] || 0, ly[6] || 0);
       gl.uniform1f(this.u.uSel, opts.sel ? 1 : 0);
       gl.uniform1f(this.u.uLabel, opts.label && opts.label !== 'none' ? 1 : 0);
+      const cr = opts.chart && this.chartTex ? opts.chart : null;
+      gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, cr ? this.chartTex : null);
+      gl.uniform1i(this.u.uChart, 4);
+      gl.uniform1f(this.u.uChartOn, cr ? 1 : 0);
+      if (cr) gl.uniform4f(this.u.uChartR, cr.x0, cr.y0, cr.x1, cr.y1);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    // 方眼紙に描く増殖曲線を更新する（canvas: Canvas2D で描いたもの）
+    setChart(canvas) {
+      const gl = this.gl;
+      if (this.lost) return;
+      if (!this.chartTex) {
+        this.chartTex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, this.chartTex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, this.chartTex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.generateMipmap(gl.TEXTURE_2D);
     }
 
     // 今の画面をそのまま PNG に

@@ -11,12 +11,12 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="app">
+<div class="app drawer-open">
   <header class="bar">
     <div class="brand">
       <span class="mark">🥺</span>
       <h1>ぷゆゆ培養シミュレーター</h1>
-      <span class="code">PUYUYU CULTURE LAB</span>
+      <span class="code">PUYUYU LAB</span>
     </div>
     <div class="transport">
       <button id="playBtn" class="primary">&#x25B6;&#xFE0E; 培養開始</button>
@@ -38,15 +38,14 @@
       <canvas id="dish" aria-label="シャーレの中のぷゆゆ"></canvas>
       <div class="overlay top">
         <div class="left">
-          <div class="phase" id="phase">誘導期</div>
           <div class="scale" id="scale" title="縮尺（1マス = 🥺 1匹分）"><i></i><span></span></div>
           <button class="chip" id="selChip" hidden></button>
         </div>
         <div class="right">
           <div class="seg small">
-            <button id="fitColony" title="コロニーを追いかける">🎯 追跡</button>
-            <button id="fitDish" title="シャーレ全体を表示">⭕ 全体</button>
-            <button id="layerBtn" title="物質の濃さの表示（層）を選ぶ">🧫 層</button>
+            <button id="fitColony" title="コロニーを追いかける">🎯<span class="t"> 追跡</span></button>
+            <button id="fitDish" title="シャーレと増殖曲線の全体を見る">⭕<span class="t"> 全体</span></button>
+            <button id="layerBtn" title="シャーレと方眼紙に表示するもの（層）を選ぶ">🧫<span class="t"> 層</span></button>
             <button id="shotBtn" title="画像を保存">📷</button>
           </div>
           <div class="menu layers" id="layerMenu" hidden>
@@ -57,7 +56,11 @@
             <label><input type="checkbox" data-layer="3" checked><i style="--c:#e0525a"></i>🧪 溶🥺剤</label>
             <label><input type="checkbox" data-layer="4" checked><i class="hatch" style="--c:#3d4d1a"></i>☣️ 毒<small>斜めの縞</small></label>
             <label><input type="checkbox" data-layer="5" checked><i style="--c:#299e8f"></i>🛡️ 分解酵素の働き</label>
+            <label><input type="checkbox" data-layer="6" checked><i class="dots" style="--c:#a0367f"></i>🕷️ ファージ<small>点々</small></label>
             <div class="menu-foot"><button class="small" data-layers="all">すべて</button><button class="small" data-layers="none">なし</button></div>
+            <div class="menu-head">方眼紙に描くもの</div>
+            <label><input type="checkbox" id="showChart" checked><i class="curve" style="--c:#e2725b"></i>📈 増殖曲線</label>
+            <div class="menu-foot"><span class="foot-label">縦軸</span><div class="seg small"><button id="axisLog" class="on">対数</button><button id="axisLin">線形</button></div></div>
           </div>
           <div class="menu" id="shotMenu" hidden>
             <button id="shotView">いま見えている部分を保存</button>
@@ -66,14 +69,16 @@
         </div>
       </div>
       <div class="overlay bottom">
+        <div class="left">
         <div class="tools seg" role="toolbar" aria-label="道具">
           <button data-tool="look" class="on" title="観察：ドラッグで移動、ホイールで拡大">🔍</button>
-          <button data-tool="plant" title="植える：クリックした場所に新しい勢力のぷゆゆを置く（品種を選べる。勢力ごとに番号が付く）">🥺</button>
+          <button data-tool="plant" title="植える：クリックした場所に、新しい勢力の🥺を植える（品種を選べる）">🥺</button>
           <span class="sep"></span>
-          <button data-tool="food" title="栄養をまく（クリック・ドラッグ）">🍬</button>
-          <button data-tool="0" title="殺🥺剤をまく（クリック・ドラッグ）">💊</button>
-          <button data-tool="1" title="静🥺剤をまく（クリック・ドラッグ）">🧊</button>
-          <button data-tool="2" title="溶🥺剤をまく（クリック・ドラッグ）">🧪</button>
+          <button data-tool="food" title="栄養を撒く（クリック・ドラッグ）">🍬</button>
+          <button data-tool="0" title="殺🥺剤を撒く（クリック・ドラッグ）">💊</button>
+          <button data-tool="1" title="静🥺剤を撒く（クリック・ドラッグ）">🧊</button>
+          <button data-tool="2" title="溶🥺剤を撒く（クリック・ドラッグ）">🧪</button>
+          <button data-tool="phage" title="ファージを撒く（クリック・ドラッグ）">🕷️</button>
         </div>
         <select id="plantKind" class="plant-kind" title="植える品種" hidden>
           <option value="">🥺 ふつうの🥺</option>
@@ -81,8 +86,19 @@
           <option value="pl">🧬 プラスミド持ち（💊耐性×8）</option>
           <option value="mut">🎲 ミューテーター</option>
           <option value="prod">☣️ 抗🥺物質を出す</option>
+          <option value="phR">🔒 ファージ耐性（💊🧊に弱い）</option>
         </select>
         <div class="tool-hint" id="toolHint"></div>
+        </div>
+        <div class="monitor">
+          <div class="phase" id="phase">誘導期</div>
+          <dl class="hud" aria-label="いまの様子">
+            <dt>経過</dt><dd id="time">0分</dd>
+            <dt>生存</dt><dd id="count">1</dd>
+            <dt>死亡</dt><dd id="deaths" class="dead">0</dd>
+            <dt>倍加</dt><dd id="measuredTd">—</dd>
+          </dl>
+        </div>
       </div>
       <div class="banner" id="banner" hidden>
         <span id="bannerText"></span>
@@ -90,26 +106,9 @@
       </div>
     </section>
 
-    <aside class="side">
-      <div class="stats">
-        <div class="stat"><span class="label">生存<i>ALIVE</i></span><span class="value" id="count">1</span></div>
-        <div class="stat"><span class="label">経過<i>ELAPSED</i></span><span class="value" id="time">0分</span></div>
-        <div class="stat"><span class="label">死亡<i>DEAD</i></span><span class="value" id="deaths">0</span></div>
-        <div class="stat"><span class="label">倍加時間<i>T<sub>d</sub></i></span><span class="value" id="measuredTd">—</span></div>
-      </div>
-
-      <div class="card chart-card">
-        <div class="card-head">
-          <h2>増殖曲線<i>GROWTH CURVE</i></h2>
-          <div class="seg small">
-            <button id="axisLog" class="on">対数</button>
-            <button id="axisLin">線形</button>
-          </div>
-        </div>
-        <canvas id="chart" aria-label="増殖曲線グラフ"></canvas>
-        <div class="legend" id="chartLegend"></div>
-      </div>
-
+    <aside class="side" id="drawer">
+      <button class="drawer-toggle" id="drawerToggle" title="パネルを閉じる／開く"><span>›</span></button>
+      <div class="drawer-resize" id="drawerResize" title="ドラッグで幅を変える"></div>
       <div class="sheet" id="sheet">
       <div class="sheet-handle" id="sheetHandle" title="上下にドラッグして開け閉め"><span></span></div>
       <nav class="tabs" role="tablist" id="tabs" title="ドラッグで並び替えできます">
@@ -144,22 +143,23 @@
           <tbody id="rankBody"></tbody>
         </table>
         <div class="rank-detail" id="rankDetail" hidden></div>
-        <p class="hint">行をタップ（クリック）すると詳しく見られ、シャーレ上でその系統が目立ちます。もう一度で解除。色は勢力（植えた🥺）ごと。</p>
+        <p class="hint">行を選ぶと詳細が出て、シャーレ上でその系統が目立ちます（もう一度で解除）。色は勢力ごと。</p>
       </div>
 
       <div class="card panel" data-panel="dose" hidden>
         <div class="seg wide" id="doseWhat">
-          <button data-what="food">🍬 栄養</button>
-          <button data-what="0" class="on">💊 殺🥺剤</button>
-          <button data-what="1">🧊 静🥺剤</button>
-          <button data-what="2">🧪 溶🥺剤</button>
+          <button data-what="food"><b>🍬</b>栄養</button>
+          <button data-what="0" class="on"><b>💊</b>殺🥺剤</button>
+          <button data-what="1"><b>🧊</b>静🥺剤</button>
+          <button data-what="2"><b>🧪</b>溶🥺剤</button>
+          <button data-what="phage"><b>🕷️</b>ファージ</button>
         </div>
         <p class="desc" id="doseDesc"></p>
         <div class="form">
           <label>量 <output id="doseOut"></output>
             <input type="range" id="doseAmt" min="-2" max="6" step="0.25" value="2">
           </label>
-          <label>まき方
+          <label>撒き方
             <select id="dosePattern">
               <option value="all">全体</option>
               <option value="left">左半分</option>
@@ -185,7 +185,7 @@
         </div>
         <ul class="schedules" id="scheduleList"></ul>
         <label class="check"><input type="checkbox" id="drugFixed"> 抗🥺物質を寒天に固定する（分解も拡散もしない）</label>
-        <p class="hint">シャーレ下の 🍬💊🧊🧪 を選ぶと、ここで決めた量を筆でまけます。</p>
+        <p class="hint">シャーレ左下の 🍬💊🧊🧪🕷️ を選ぶと、この量をピンポイントで撒けます。</p>
         <details class="fold">
           <summary>組み合わせの効果</summary>
           <table class="combo" id="comboTable"></table>
@@ -248,11 +248,11 @@
         <details class="fold" open>
           <summary>増え方の段階</summary>
           <ul>
-            <li><b>誘導期</b>：植えられたぷゆゆは、新しい環境に慣れるまで分裂しない。</li>
+            <li><b>誘導期</b>：植えた🥺は、新しい環境に慣れるまで分裂しない。</li>
             <li><b>対数増殖期</b>：倍加時間ごとに数が2倍になる。対数軸のグラフでは直線になる。</li>
             <li><b>定常期</b>：栄養が足りなくなる（Monod 式）か場所がなくなると、増えなくなる。</li>
             <li><b>死滅期</b>：栄養が尽きると飢えて 😭 になり、消える。死骸は少しだけ栄養に戻る。</li>
-            <li><b>寒天培地</b>では、娘ぷゆゆが隣を押しのけて置かれる。そのため大きいコロニーは外側から育つ。<b>液体培養</b>では全体が均一に混ざる。</li>
+            <li><b>寒天培地</b>では、分裂した🥺が隣を押しのけて並ぶ。そのため大きいコロニーは外側から育つ。<b>液体培養</b>では全体が均一に混ざる。</li>
           </ul>
         </details>
         <details class="fold">
@@ -278,13 +278,24 @@
           </ul>
         </details>
         <details class="fold">
+          <summary>🕷️ ファージ</summary>
+          <ul>
+            <li><b>ファージ</b>：🥺 だけに感染するウイルス。🥺 にくっついて中に入り（🤢）、しばらくすると🥺を溶かして何十個にも増えて飛び出す。撒いた場所から穴（プラーク）が広がる。</li>
+            <li><b>増えている🥺の中でしか増えない</b>：ファージは🥺の材料と仕組みを使って増えるので、飢えた🥺からはあまり出てこない。休眠中の🥺（😔）には感染しない。</li>
+            <li><b>薬との組み合わせ</b>：🧊 静🥺剤で🥺の中の工場が止まると、ファージも増えにくい（拮抗）。💊 殺🥺剤が少しだけ効いて🥺が細長くなると、たくさん出てくる（相乗）。</li>
+            <li>🔒 <b>ファージ耐性</b>：ファージが入り口にしている「くみ出しポンプ」を捨てた🥺。感染しなくなるが、薬をくみ出せないので 💊 と 🧊 が効きやすい。ファージで減らしてから薬で仕上げる、という使い方ができる（本物のファージ療法でも研究されている）。</li>
+          </ul>
+        </details>
+        <details class="fold">
           <summary>操作</summary>
           <ul>
             <li><b>シャーレ</b>：ホイール（スマホはピンチ）で拡大縮小。🔍 を選ぶとドラッグで移動できる。スペースキーで再生・一時停止。</li>
-            <li><b>🧫 層</b>：栄養・薬・毒・分解酵素のうち、どの濃さを色で見せるかを選ぶ。</li>
+            <li><b>増殖曲線</b>：シャーレの横（縦長の画面では下）の方眼紙に描かれている。⭕ 全体 を押すか、引いて見ると全体が見える。縦軸（対数／線形）は 🧫 層 で切り替える。</li>
+            <li><b>パネル</b>：PC では縁のつまみで開け閉めし、縁をドラッグして幅を変えられる。スマホではタブを押すと下から伸び、つまみを上下にドラッグして高さを変えられる。</li>
+            <li><b>🧫 層</b>：栄養・薬・毒・分解酵素・ファージのうち、どの濃さを色で見せるかを選ぶ。</li>
             <li><b>系統樹</b>：枝をクリックすると、その子孫だけがシャーレ上で目立つ。ホイールで時間軸を拡大、ドラッグで移動、ダブルクリックで全期間に戻る。</li>
-            <li><b>🏆 順位</b>：個体数の多い勢力の上位10。行を選ぶと、その勢力が目立つ。</li>
-            <li><b>タブ</b>：ドラッグで並び替えられる（スマホは長押ししてから横に動かす）。スマホではタブを押すと下から引き出せ、つまみを上下にドラッグして高さを変えられる。</li>
+            <li><b>🏆 順位</b>：個体数の多い系統の上位10。行を選ぶと、シャーレ上でその系統が目立つ。</li>
+            <li><b>タブ</b>：ドラッグで並び替えられる（スマホは長押ししてから横に動かす）。</li>
             <li><b>📷</b>：いま見えている部分か、シャーレ全体（高解像度）を PNG で保存する。</li>
           </ul>
         </details>
