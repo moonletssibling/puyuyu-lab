@@ -300,6 +300,7 @@
     }
     if (s.mut) out.push(`${TRAITS.mut.icon} ミューテーター：変異しやすい`);
     if (s.prod) out.push(`${TRAITS.prod.icon} 抗🥺物質を出す：ほかの勢力を寄せつけない`);
+    if (s.phR) out.push(`${TRAITS.phR.icon} ファージ耐性：感染しないが、💊🧊 が効きやすい`);
     return out.length ? `<br>${out.join('<br>')}` : '';
   }
 

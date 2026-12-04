@@ -10,7 +10,8 @@
     td: $('td'), lag: $('lag'), cv: $('cv'), mut: $('mut'), speed: $('speed'),
     size: $('size'), nut: $('nut'), culture: $('culture'),
     tdOut: $('tdOut'), lagOut: $('lagOut'), cvOut: $('cvOut'), mutOut: $('mutOut'), nutOut: $('nutOut'),
-    count: $('count'), time: $('time'), deaths: $('deaths'), measuredTd: $('measuredTd'),
+    count: $('count'), time: $('time'), deaths: $('deaths'),
+    measuredTd: $('measuredTd'), drawer: $('drawer'), drawerToggle: $('drawerToggle'),
     phase: $('phase'), banner: $('banner'), selChip: $('selChip'), toolHint: $('toolHint'),
     playBtn: $('playBtn'), resetBtn: $('resetBtn'),
     axisLog: $('axisLog'), axisLin: $('axisLin'), fitColony: $('fitColony'), fitDish: $('fitDish'),
@@ -51,20 +52,30 @@
   const { TIERS } = window.PuyuEmoji;
 
   let sim, running = false, tool = 'look', logAxis = true, lastPlantT = 0;
+  // 方眼紙に増殖曲線を描くか（🧫 層 メニューで切り替え）
+  let showChart = true;
+  try { showChart = localStorage.getItem('puyuyu.showChart') !== '0'; } catch (e) { /* 無視 */ }
   let bannerDismissed = false;
   let selected = null, selOnly = false, selMask = null, selKey = '';
   const cam = { x: 0, y: 0, spp: 0.05, follow: 'colony' };
+  // 画面の形: 縦長（スマホ）はパネルを下から引き出す。それ以外は右の引き出しパネル
+  const sheetMQ = window.matchMedia('(max-width: 900px) and (orientation: portrait)');
+  const isSheet = () => sheetMQ.matches;
+  const appEl = document.querySelector('.app');
+  let drawerOpen = true;
 
   // ---------- 投与の設定（物質ごとに量を覚えておく） ----------
   // スライダーは log2。薬剤は MIC の倍率、栄養は「最初の栄養」と同じ単位
-  const doseLevel = { food: 0, 0: 2, 1: 2, 2: 2 };
+  const doseLevel = { food: 0, 0: 2, 1: 2, 2: 2, phage: 2 };
   let doseWhat = 0;
-  const parseWhat = (v) => (v === 'food' ? 'food' : +v);
-  const doseAmount = (what) => 2 ** doseLevel[what];
+  const parseWhat = (v) => (v === 'food' || v === 'phage' ? v : +v);
+  // ファージは「1マスあたりの粒子数」。スライダーの値から 1/32〜8 個
+  const doseAmount = (what) => 2 ** doseLevel[what] / (what === 'phage' ? 8 : 1);
   const whatInfo = (what) => (what === 'food'
     ? { icon: '🍬', name: '栄養', desc: '🥺 のごはん。足りないと増えられず、尽きると飢えて死ぬ。', color: '#6b9b6b' }
-    : DRUGS[what]);
-  const fmtAmount = (what, a) => (what === 'food' ? `${+a.toFixed(2)}` : `MIC×${+a.toFixed(2)}`);
+    : what === 'phage' ? window.PuyuSim.PHAGE : DRUGS[what]);
+  const fmtAmount = (what, a) => (what === 'food' ? `${+a.toFixed(2)}`
+    : what === 'phage' ? `${+a.toPrecision(2)}個/マス` : `MIC×${+a.toFixed(2)}`);
 
   function reset() {
     readCfg();
@@ -90,11 +101,45 @@
     ui.fitDish.classList.toggle('on', mode === 'dish');
   }
 
-  function updateCamera(snap) {
+  // シャーレを見せる範囲（キャンバスのうち、引き出しパネルに隠れていない部分）
+  function viewBox() {
     const r = dish.getBoundingClientRect();
-    const px = Math.min(r.width, r.height);
+    let w = r.width;
+    if (!isSheet() && drawerOpen) w = Math.max(r.width * 0.4, ui.drawer.getBoundingClientRect().left - r.left - 10);
+    return { r, w, h: r.height, cx: w / 2, cy: r.height / 2 };
+  }
+
+  // 方眼紙に描く増殖曲線の場所（ワールド座標）。横長の画面ではシャーレの右、縦長では下
+  function chartRect() {
+    const v = viewBox(), L = sim.L;
+    if (v.w >= v.h) {
+      const W = L * 1.15, H = L * 0.72;
+      return { x0: L * 1.08, y0: L / 2 - H / 2, x1: L * 1.08 + W, y1: L / 2 + H / 2, wide: true };
+    }
+    return { x0: 0, y0: L * 1.06, x1: L, y1: L * 1.06 + L * 0.66, wide: false };
+  }
+  // シャーレと増殖曲線をまとめて囲む範囲
+  function wholeBox() {
+    const m = 6;
+    if (!showChart) return { x0: -m, y0: -m, x1: sim.L + m, y1: sim.L + m };
+    const c = chartRect();
+    return { x0: Math.min(-m, c.x0 - m), y0: Math.min(-m, c.y0 - m), x1: Math.max(sim.L + m, c.x1 + m), y1: Math.max(sim.L + m, c.y1 + m) };
+  }
+
+  function updateCamera(snap) {
+    const v = viewBox(), r = v.r;
+    const px = Math.min(v.w, v.h) * 0.96;
     let tx, ty, span;
-    if (cam.follow === 'dish' || (cam.follow === 'colony' && !sim.bbox)) {
+    if (cam.follow === 'dish') {
+      // シャーレと方眼紙の増殖曲線をまとめて見せる
+      // 上（縮尺・段階）と下（道具・数値）の部品の分だけ余白を空ける
+      const b = wholeBox();
+      const top = 40, bottom = isSheet() ? 128 : 70, hh = Math.max(100, v.h - top - bottom);
+      tx = (b.x0 + b.x1) / 2;
+      ty = (b.y0 + b.y1) / 2;
+      span = Math.max((b.x1 - b.x0) * px / (v.w * 0.96), (b.y1 - b.y0) * px / hh);
+      v.cy = top + hh / 2;
+    } else if (cam.follow === 'colony' && !sim.bbox) {
       tx = ty = sim.L / 2;
       span = sim.L + 8;
     } else if (cam.follow === 'colony') {
@@ -107,6 +152,9 @@
     const tspp = span / px;
     const k = snap ? 1 : tspp > cam.spp ? 0.3 : 0.08; // 引くときは速く
     cam.spp += (tspp - cam.spp) * k;
+    // 見せる範囲の中央に来るように、キャンバスの中央からずらす
+    tx -= (v.cx - r.width / 2) * cam.spp;
+    ty -= (v.cy - r.height / 2) * cam.spp;
     cam.x += (tx - cam.x) * k;
     cam.y += (ty - cam.y) * k;
   }
@@ -122,7 +170,7 @@
   // ---------- シャーレの操作 ----------
   // 1本指（マウス）: 道具を使う（🔍 なら移動）
   // 2本指: ピンチで拡大縮小＋移動（どの道具でも）
-  const clampSpp = (v) => Math.min(Math.max(v, 0.012), (sim.L + 40) / 200);
+  const clampSpp = (v) => { const b = wholeBox(); return Math.min(Math.max(v, 0.012), (Math.max(b.x1 - b.x0, b.y1 - b.y0) + 40) / 200); };
   const pointers = new Map();
   let drag = null, pinch = null;
 
@@ -243,7 +291,7 @@
     else if (tool !== 'look') {
       const what = parseWhat(tool);
       const info = whatInfo(what);
-      text = `${info.icon} ${info.name} ${fmtAmount(what, doseAmount(what))} をまく（量は 💉投与 タブで変更）`;
+      text = `${info.icon} ${info.name} ${fmtAmount(what, doseAmount(what))} を撒く（量は 💉 投与 タブで）`;
     }
     ui.toolHint.textContent = text;
   }
@@ -452,7 +500,7 @@
 
     if (sim.alive === 0 && sim.deaths > 0 && !bannerDismissed) {
       ui.banner.hidden = false;
-      ui.bannerText.textContent = '😭 ぷゆゆは全滅しました';
+      ui.bannerText.textContent = '😭 🥺 は全滅しました';
     } else if (sim.alive > 0) {
       ui.banner.hidden = true;
     }
@@ -481,13 +529,14 @@
     return parts.length ? ` ・ ${parts.join(' ')}` : '';
   }
 
+  let legendItems = [];
   function renderLegend() {
     const items = [['個体数', '#e2725b']];
     if (sim.history.some((p) => p.p > 0)) items.push(['😔 持続菌', '#8a6d3b']);
+    if (sim.history.some((p) => p.ph > 0.5)) items.push(['🕷️ ファージ', window.PuyuSim.PHAGE.color]);
     items.push(['栄養', '#6b9b6b']);
     DRUGS.forEach((d, k) => { if (sim.history.some((p) => p.d[k] > 0.01)) items.push([d.name, d.color]); });
-    const html = items.map(([n, c]) => `<span style="--c:${c}">${n}</span>`).join('');
-    if (ui.chartLegend.innerHTML !== html) ui.chartLegend.innerHTML = html;
+    legendItems = items;
   }
 
   function updateLabels() {
@@ -513,7 +562,7 @@
   // ---------- 🧫 層（どの物質の濃さを色で見せるか） ----------
   // 0 栄養, 1 殺🥺剤, 2 静🥺剤, 3 溶🥺剤, 4 毒, 5 分解酵素
   const LAYER_KEY = 'puyuyu.layers';
-  const layers = [true, true, true, true, true, true];
+  const layers = [true, true, true, true, true, true, true];
   const layerBoxes = [...ui.layerMenu.querySelectorAll('[data-layer]')];
   try {
     const saved = JSON.parse(localStorage.getItem(LAYER_KEY) || 'null');
@@ -542,16 +591,22 @@
 
   // ---------- 下から引き出すパネル（スマホなど縦長の画面） ----------
   // タブを押すと下から伸びてくる。つまみを上下にドラッグすると高さを変えられる
-  const sheetMQ = window.matchMedia('(max-width: 900px) and (orientation: portrait)');
-  const isSheet = () => sheetMQ.matches;
-  const SNAP_HALF = 0.5, SNAP_FULL = 0.86; // 画面の高さに対する割合
+  const SNAP_FULL = 0.86; // 画面の高さに対する割合
+  // 半分の高さ。シャーレはパネルの上の残りに縮んで収まる
+  const halfSnap = () => 0.45;
   let sheetOpen = false;
+  // パネルの高さ。シャーレ（キャンバス）の下端もこれに合わせて動く
+  function sheetHeight(px, instant) {
+    ui.sheet.classList.toggle('instant', !!instant);
+    appEl.classList.toggle('sheet-instant', !!instant);
+    ui.sheet.style.setProperty('--sheet-h', px == null ? '' : `${px}px`);
+    if (px == null) appEl.style.removeProperty('--sheet-px'); else appEl.style.setProperty('--sheet-px', `${px}px`);
+  }
   function setSheet(frac, instant) {
     sheetOpen = frac > 0;
     ui.sheet.classList.toggle('open', sheetOpen);
-    ui.sheet.classList.toggle('instant', !!instant);
     // 閉じているときはタブの帯だけが見える（CSS 側で最低限の高さを持つ）
-    ui.sheet.style.setProperty('--sheet-h', sheetOpen ? `${Math.round(frac * window.innerHeight)}px` : '');
+    sheetHeight(sheetOpen ? Math.round(frac * window.innerHeight) : null, instant);
     if (sheetOpen) {
       requestAnimationFrame(() => {
         if (!$('tree').closest('.panel').hidden) tree.draw(sim, selected);
@@ -571,16 +626,16 @@
       const dy = ev.clientY - drag.y;
       if (Math.abs(dy) > 4) drag.moved = true;
       const hNew = Math.max(0, Math.min(window.innerHeight * SNAP_FULL, drag.h0 - dy));
-      ui.sheet.classList.add('instant', 'open');
-      ui.sheet.style.setProperty('--sheet-h', `${hNew}px`);
+      ui.sheet.classList.add('open');
+      sheetHeight(Math.round(Math.max(hNew, 54)), true);
     });
     const end = (ev) => {
       if (!drag) return;
       const hNow = ui.sheet.getBoundingClientRect().height / window.innerHeight;
-      if (!drag.moved) setSheet(sheetOpen ? 0 : SNAP_HALF); // つまみをタップ: 開け閉め
+      if (!drag.moved) setSheet(sheetOpen ? 0 : halfSnap()); // つまみをタップ: 開け閉め
       else {
         // いちばん近い高さに吸い付く（閉じる・半分・ほぼ全部）
-        const snaps = [0, SNAP_HALF, SNAP_FULL];
+        const snaps = [0, halfSnap(), SNAP_FULL];
         setSheet(snaps.reduce((b, v) => (Math.abs(v - hNow) < Math.abs(b - hNow) ? v : b), 0));
       }
       drag = null;
@@ -590,13 +645,52 @@
     sheetMQ.addEventListener('change', () => setSheet(0, true));
   }
 
+  // ---------- 引き出しパネル（PC など横長の画面）。最初は開いておく ----------
+  function setDrawer(open) {
+    drawerOpen = open;
+    appEl.classList.toggle('drawer-open', open);
+    ui.drawerToggle.title = open ? 'パネルを閉じる' : 'パネルを開く';
+    if (open) setTimeout(() => { if (!$('tree').closest('.panel').hidden) tree.draw(sim, selected); }, 260);
+  }
+  ui.drawerToggle.addEventListener('click', () => setDrawer(!drawerOpen));
+  // 左の縁をドラッグして幅を変える（ブラウザに保存）
+  {
+    const KEY = 'puyuyu.drawerW';
+    const grip = $('drawerResize');
+    const apply = (px) => {
+      const w = Math.round(Math.max(320, Math.min(window.innerWidth - 320, px)));
+      appEl.style.setProperty('--drawer-w', `${w}px`);
+      return w;
+    };
+    try { const saved = +localStorage.getItem(KEY); if (saved) apply(saved); } catch (e) { /* 無視 */ }
+    let drag = null;
+    grip.addEventListener('pointerdown', (ev) => {
+      if (isSheet()) return;
+      grip.setPointerCapture(ev.pointerId);
+      drag = { x: ev.clientX, w0: ui.drawer.getBoundingClientRect().width };
+      grip.classList.add('on');
+      appEl.classList.add('resizing');
+    });
+    grip.addEventListener('pointermove', (ev) => { if (drag) drag.w = apply(drag.w0 + (drag.x - ev.clientX)); });
+    const end = () => {
+      if (!drag) return;
+      grip.classList.remove('on');
+      appEl.classList.remove('resizing');
+      try { if (drag.w) localStorage.setItem(KEY, String(drag.w)); } catch (e) { /* 無視 */ }
+      drag = null;
+      if (!$('tree').closest('.panel').hidden) tree.draw(sim, selected);
+    };
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+  }
+
   // ---------- タブ ----------
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     // スマホ縦向き: 閉じていれば開く。開いていて同じタブなら閉じる
     if (isSheet()) {
       if (sheetOpen && b.classList.contains('on')) { setSheet(0); return; }
-      if (!sheetOpen) setSheet(SNAP_HALF);
-    }
+      if (!sheetOpen) setSheet(halfSnap());
+    } else if (!drawerOpen) setDrawer(true);
     document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b));
     document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.tab; });
     if (b.dataset.tab === 'tree') tree.draw(sim, selected);
@@ -693,7 +787,26 @@
     .map((x) => `<tr><td>${x.from}<br>→ ${x.to}</td><td>${x.text}</td></tr>`).join('');
 
   ui.tierLegend.innerHTML = TIERS.map((e, i) => `<span><b>${e}</b> ×${2 ** i}${i === TIERS.length - 1 ? '〜' : ''}</span>`).join('') +
-    `<span title="休眠中は耐性の段階に関係なくこの顔"><b>${window.PuyuEmoji.PERSIST}</b> 休眠中</span>`;
+    `<span title="休眠中は耐性の段階に関係なくこの顔"><b>${window.PuyuEmoji.PERSIST}</b> 休眠中</span>` +
+    `<span title="ファージに感染中。しばらくするとはじける"><b>${window.PuyuEmoji.INFECTED}</b> 感染中</span>`;
+
+  // ---------- 方眼紙の増殖曲線 ----------
+  // Canvas2D で画面の外に描き、WebGL のテクスチャとして方眼紙に貼る。見えていないときは描かない
+  const chartCanvas = document.createElement('canvas');
+  let chartVisible = false;
+  function drawPaperChart() {
+    if (!showChart) { chartVisible = false; return; }
+    const c = chartRect(), v = viewBox();
+    const half = { x: v.r.width / 2 * cam.spp, y: v.r.height / 2 * cam.spp };
+    chartVisible = c.x1 > cam.x - half.x && c.x0 < cam.x + half.x && c.y1 > cam.y - half.y && c.y0 < cam.y + half.y;
+    if (!chartVisible) return;
+    const W = 1600, H = Math.round(W * (c.y1 - c.y0) / (c.x1 - c.x0));
+    window.PuyuChart.drawChart(chartCanvas, sim, {
+      log: logAxis, minT: cfg.lag + cfg.td * 8, nutrientRef: cfg.nutrient,
+      size: { w: W, h: H, dpr: W / 460 }, legend: legendItems,
+    });
+    renderer.setChart(chartCanvas);
+  }
 
   // ---------- ループ ----------
   let last = performance.now(), lastChart = 0;
@@ -708,11 +821,9 @@
     updateCamera(false);
     renderer.draw(sim, cam, drawOpts());
     updateScale();
-    if (now - lastChart > 100) {
+    if (now - lastChart > 250) {
       lastChart = now;
-      window.PuyuChart.drawChart($('chart'), sim, {
-        log: logAxis, minT: cfg.lag + cfg.td * 8, nutrientRef: cfg.nutrient,
-      });
+      drawPaperChart();
     }
     requestAnimationFrame(frame);
   }
@@ -732,7 +843,7 @@
   }
 
   function drawOpts() {
-    return { layers, sel: currentSelMask(), label: ui.labelMode.value };
+    return { layers, sel: currentSelMask(), label: ui.labelMode.value, chart: chartVisible ? chartRect() : null };
   }
 
   // ---------- 画像保存 ----------
@@ -782,8 +893,16 @@
   }
   ui.fitColony.addEventListener('click', () => setFollow('colony'));
   ui.fitDish.addEventListener('click', () => setFollow('dish'));
-  ui.axisLog.addEventListener('click', () => { logAxis = true; ui.axisLog.classList.add('on'); ui.axisLin.classList.remove('on'); });
-  ui.axisLin.addEventListener('click', () => { logAxis = false; ui.axisLin.classList.add('on'); ui.axisLog.classList.remove('on'); });
+  const showChartBox = document.getElementById('showChart');
+  showChartBox.checked = showChart;
+  showChartBox.addEventListener('change', () => {
+    showChart = showChartBox.checked;
+    try { localStorage.setItem('puyuyu.showChart', showChart ? '1' : '0'); } catch (e) { /* 無視 */ }
+    lastChart = 0;
+    cam.spp = clampSpp(cam.spp);
+  });
+  ui.axisLog.addEventListener('click', () => { logAxis = true; ui.axisLog.classList.add('on'); ui.axisLin.classList.remove('on'); lastChart = 0; });
+  ui.axisLin.addEventListener('click', () => { logAxis = false; ui.axisLin.classList.add('on'); ui.axisLog.classList.remove('on'); lastChart = 0; });
   document.addEventListener('keydown', (ev) => {
     const tag = ev.target.tagName;
     if (ev.code === 'Space' && tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'BUTTON') {
