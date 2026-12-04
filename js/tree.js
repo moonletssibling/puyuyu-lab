@@ -301,6 +301,10 @@
     if (s.mut) out.push(`${TRAITS.mut.icon} ミューテーター：変異しやすい`);
     if (s.prod) out.push(`${TRAITS.prod.icon} 抗🥺物質を出す：ほかの勢力を寄せつけない`);
     if (s.phR) out.push(`${TRAITS.phR.icon} ファージ耐性：感染しないが、💊🧊 が効きやすい`);
+    if (s.lys) out.push(`${TRAITS.lys.icon} プロファージ：🕸️ に感染しない。ストレスで目を覚まして溶ける`);
+    if (s.bf) out.push(`${TRAITS.bf.icon} バイオフィルム：集まると膜を作り、薬・毒・ファージを防ぐ`);
+    if (s.qs) out.push(`${TRAITS.qs.icon} クオラムセンシング：数がそろってから ${['enz', 'prod', 'bf'].filter((k) => s[k]).map((k) => TRAITS[k].icon).join('') || '（作るものなし）'} を作る`);
+    if (s.xf) out.push(`${TRAITS.xf.icon} 副産物を食べる：ほかの🥺の出したもので増える`);
     return out.length ? `<br>${out.join('<br>')}` : '';
   }
 

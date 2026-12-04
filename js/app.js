@@ -16,7 +16,7 @@
     playBtn: $('playBtn'), resetBtn: $('resetBtn'),
     axisLog: $('axisLog'), axisLin: $('axisLin'), fitColony: $('fitColony'), fitDish: $('fitDish'),
     chartLegend: $('chartLegend'), treeSummary: $('treeSummary'), tierLegend: $('tierLegend'),
-    doseAmt: $('doseAmt'), doseOut: $('doseOut'), doseDesc: $('doseDesc'), dosePattern: $('dosePattern'),
+    doseAmt: $('doseAmt'), doseOut: $('doseOut'), dosePattern: $('dosePattern'),
     doseNow: $('doseNow'), doseEvery: $('doseEvery'), doseSchedule: $('doseSchedule'),
     scheduleList: $('scheduleList'), drugFixed: $('drugFixed'),
     bannerText: $('bannerText'), bannerClose: $('bannerClose'),
@@ -66,16 +66,18 @@
 
   // ---------- 投与の設定（物質ごとに量を覚えておく） ----------
   // スライダーは log2。薬剤は MIC の倍率、栄養は「最初の栄養」と同じ単位
-  const doseLevel = { food: 0, 0: 2, 1: 2, 2: 2, phage: 2 };
+  const doseLevel = { food: 0, 0: 2, 1: 2, 2: 2, phage: 2, temp: 2, pred: 2 };
   let doseWhat = 0;
-  const parseWhat = (v) => (v === 'food' || v === 'phage' ? v : +v);
+  const isPhage = (v) => v === 'phage' || v === 'temp' || v === 'pred'; // 1マスあたりの数で撒くもの
+  const parseWhat = (v) => (v === 'food' || isPhage(v) ? v : +v);
   // ファージは「1マスあたりの粒子数」。スライダーの値から 1/32〜8 個
-  const doseAmount = (what) => 2 ** doseLevel[what] / (what === 'phage' ? 8 : 1);
+  const doseAmount = (what) => 2 ** doseLevel[what] / (isPhage(what) ? 8 : 1);
   const whatInfo = (what) => (what === 'food'
     ? { icon: '🍬', name: '栄養', desc: '🥺 のごはん。足りないと増えられず、尽きると飢えて死ぬ。', color: '#6b9b6b' }
-    : what === 'phage' ? window.PuyuSim.PHAGE : DRUGS[what]);
+    : what === 'phage' ? window.PuyuSim.PHAGE : what === 'temp' ? window.PuyuSim.TEMPERATE
+      : what === 'pred' ? window.PuyuSim.PREDATOR : DRUGS[what]);
   const fmtAmount = (what, a) => (what === 'food' ? `${+a.toFixed(2)}`
-    : what === 'phage' ? `${+a.toPrecision(2)}個/マス` : `MIC×${+a.toFixed(2)}`);
+    : what === 'pred' ? `${+a.toPrecision(2)}匹/マス` : isPhage(what) ? `${+a.toPrecision(2)}個/マス` : `MIC×${+a.toFixed(2)}`);
 
   function reset() {
     readCfg();
@@ -302,7 +304,6 @@
   function setDoseWhat(what) {
     doseWhat = what;
     document.querySelectorAll('#doseWhat button').forEach((b) => b.classList.toggle('on', parseWhat(b.dataset.what) === what));
-    ui.doseDesc.textContent = whatInfo(what).desc;
     ui.doseAmt.value = doseLevel[what];
     updateDoseLabel();
   }
@@ -483,6 +484,7 @@
     ui.count.innerHTML = fmtCount(sim.alive) + (sim.dormant > 0 ? ` <small title="うち休眠中（😔 持続菌）">😔${fmtCount(sim.dormant)}</small>` : '');
     ui.time.textContent = fmtTime(sim.t);
     ui.deaths.textContent = fmtCount(sim.deaths);
+    checkAchievements();
 
     const mu = sim.growthRate(cfg.td);
     const ratio = mu * cfg.td;
@@ -517,7 +519,102 @@
       if (!$('tree').closest('.panel').hidden) tree.draw(sim, selected);
       renderRanking();
       renderLegend();
+      if (!$('causeList').closest('.panel').hidden) renderRecords();
     }
+  }
+
+  // ---------- 🏅 実績（このページを開いている間だけ。保存しない） ----------
+  // 新しい顔（耐性の段階）の🥺が生まれたとき、はじめての死に方で🥺が死んだときに解除する
+  // 名前（見出し）と詳細。group: 一覧の区切り
+  const achievements = (() => {
+    const { DEATH_CAUSES, TRAITS } = window.PuyuSim;
+    const list = [];
+    // 発見: 新しい顔（いちばん強い耐性の段階）
+    const tierNames = ['', 'スターへの一歩', '笑顔さん', '気づき', '怒り', '憤怒', 'これはグレイである。', '鬼ぷゆゆ', 'あっぱれ！', 'シンギュラリティ', '🌝……'];
+    window.PuyuEmoji.TIERS.forEach((face, k) => {
+      if (k > 0) list.push({ id: `tier${k}`, group: '発見', icon: face, title: tierNames[k] || `耐性×${2 ** k}`, note: `耐性×${2 ** k}の🥺が現れた`, tier: k });
+    });
+    // 性質: シャーレの中で、新しい性質を持つ🥺が生まれた（植えた🥺は数えない）
+    const traitNames = {
+      enz: ['自衛手段', '分解酵素を出す🥺が生まれた'],
+      pl: ['小さな贈り物', 'プラスミドを持つ🥺が生まれた'],
+      mut: ['生き急ぐ者', 'ミューテーターが生まれた'],
+      prod: ['宣戦布告', '毒を出す🥺が生まれた'],
+      phR: ['門を閉ざせ', 'ファージ耐性の🥺が生まれた'],
+      lys: ['眠れる爆弾', 'ファージが🥺の中で眠り込んだ'],
+      bf: ['身を寄せ合って', 'バイオフィルムを作る🥺が生まれた'],
+      qs: ['耳をすませば', 'クオラムセンシングをする🥺が生まれた'],
+      xf: ['残り物には福がある', '副産物を食べる🥺が生まれた'],
+    };
+    for (const [k, [title, note]] of Object.entries(traitNames)) list.push({ id: `trait-${k}`, group: '性質', icon: TRAITS[k].icon, title, note, trait: k });
+    // 出来事
+    list.push(
+      { id: 'ev-film', group: '出来事', icon: '🫧', title: 'ねばねば同盟', note: 'バイオフィルムができた', test: (s) => s.M.some((v) => v > 0.5) },
+      { id: 'ev-signal', group: '出来事', icon: '📡', title: '以心伝心', note: '信号物質が伝わり、数がそろった', test: (s) => [...s.ai.values()].some((A) => A.some((v) => v >= window.PuyuSim.QS_TH)) },
+      { id: 'ev-hgt', group: '出来事', icon: '🧬', title: 'おすそわけ', note: 'プラスミドがほかの🥺へ移った', test: (s) => s.transfers > 0 },
+      { id: 'ev-chain', group: '出来事', icon: '💥', title: '連鎖爆発', note: '眠っていたファージが1000回目覚めた', test: (s) => s.inductions >= 1000 },
+      { id: 'ev-wipe', group: '出来事', icon: '😭', title: '静寂', note: '🥺が全滅した', test: (s) => s.alive === 0 && s.deaths > 0 },
+    );
+    // 死因
+    const deathNames = {
+      kill: ['消毒済み', '殺🥺剤'], lyse: ['溶けちゃった', '溶🥺剤'], tox: ['排他主義', 'ほかの勢力の毒'], starve: ['大飢饉', '飢え'],
+      phage: ['未知との遭遇', 'ファージ'], temp: ['始まり', '溶原ファージ'], wake: ['Wake-up call', '溶原ファージの目覚め'],
+      pred: ['プレデターX', '捕食者'], mutant: ['尊い犠牲', '有害な変異'],
+    };
+    for (const k of Object.keys(DEATH_CAUSES)) {
+      const [title, cause] = deathNames[k] || [DEATH_CAUSES[k].name, DEATH_CAUSES[k].name];
+      list.push({ id: `death-${k}`, group: '死因', icon: DEATH_CAUSES[k].icon, title, note: `死因：${cause}`, cause: k });
+    }
+    return list;
+  })();
+  const unlocked = new Map(); // id → 解除したときの培養時間（分）
+  const toastsEl = document.getElementById('toasts');
+  let seenStrains = 0, achSim = null;
+  function unlock(a) {
+    if (unlocked.has(a.id)) return;
+    unlocked.set(a.id, sim.t);
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.innerHTML = `<b>${a.icon}</b><span><small>実績解除</small>${a.title}<em>${a.note}</em></span>`;
+    toastsEl.appendChild(el);
+    while (toastsEl.children.length > 3) toastsEl.firstChild.remove();
+    setTimeout(() => el.classList.add('out'), 3200);
+    setTimeout(() => el.remove(), 3800);
+    renderRecords();
+  }
+  function checkAchievements() {
+    if (achSim !== sim) { achSim = sim; seenStrains = 0; }
+    const ss = sim.strains;
+    for (; seenStrains < ss.length; seenStrains++) {
+      const st = ss[seenStrains], pa = st.parent >= 0 ? ss[st.parent] : null;
+      for (const a of achievements) {
+        if (unlocked.has(a.id)) continue;
+        if (a.tier && st.tier >= a.tier) unlock(a);
+        else if (a.trait && pa && st[a.trait] && !pa[a.trait]) unlock(a);
+      }
+    }
+    for (const a of achievements) {
+      if (unlocked.has(a.id)) continue;
+      if ((a.cause && sim.deathBy[a.cause]) || (a.test && a.test(sim))) unlock(a);
+    }
+  }
+  function renderRecords() {
+    const achList = document.getElementById('achList');
+    if (!achList) return;
+    document.getElementById('achCount').textContent = `${unlocked.size} / ${achievements.length}`;
+    let group = '';
+    achList.innerHTML = achievements.map((a) => {
+      const head = a.group !== group ? `<li class="group">${(group = a.group)}</li>` : '';
+      return head + (unlocked.has(a.id)
+        ? `<li class="on"><b>${a.icon}</b><span>${a.title}<small>${a.note}・${fmtTime(unlocked.get(a.id))}</small></span></li>`
+        : '<li><b>❔</b><span>？？？<small>まだ</small></span></li>');
+    }).join('');
+    const { DEATH_CAUSES } = window.PuyuSim;
+    const total = Object.values(sim.deathBy).reduce((x, y) => x + y, 0);
+    const rows = Object.entries(sim.deathBy).sort((x, y) => y[1] - x[1]);
+    document.getElementById('causeList').innerHTML = rows.length
+      ? rows.map(([k, n]) => `<li><b>${DEATH_CAUSES[k].icon}</b><span>${DEATH_CAUSES[k].name}</span><i style="--w:${(n / total * 100).toFixed(1)}%"></i><em>${fmtCount(n)}</em></li>`).join('')
+      : '<li class="muted">まだ死んだ🥺はいない</li>';
   }
 
   // 性質を持つ🥺の数（いるものだけ）
@@ -526,18 +623,44 @@
     const parts = Object.keys(TRAITS).filter((k) => sim.traitPop[k] > 0)
       .map((k) => `${TRAITS[k].icon}${fmtCount(sim.traitPop[k])}`);
     if (sim.transfers) parts.push(`🧬移動${fmtCount(sim.transfers)}回`);
+    if (sim.inductions) parts.push(`💣目覚め${fmtCount(sim.inductions)}回`);
+    if (sim.predKills) parts.push(`😈捕食${fmtCount(sim.predKills)}匹`);
     return parts.length ? ` ・ ${parts.join(' ')}` : '';
   }
 
-  let legendItems = [];
+  // 増殖曲線の線。いま描ける線を並べ、🧫 層 メニューで選べるようにする（選ばなかった線は描かない）
+  const LINES_KEY = 'puyuyu.chartHide';
+  let chartHide = new Set();
+  try { chartHide = new Set(JSON.parse(localStorage.getItem(LINES_KEY) || '[]')); } catch (e) { /* 無視 */ }
+  let lineItems = [], legendItems = [], linesSig = '';
+  const chartLinesEl = document.getElementById('chartLines');
   function renderLegend() {
-    const items = [['個体数', '#e2725b']];
-    if (sim.history.some((p) => p.p > 0)) items.push(['😔 持続菌', '#8a6d3b']);
-    if (sim.history.some((p) => p.ph > 0.5)) items.push(['🕷️ ファージ', window.PuyuSim.PHAGE.color]);
-    items.push(['栄養', '#6b9b6b']);
-    DRUGS.forEach((d, k) => { if (sim.history.some((p) => p.d[k] > 0.01)) items.push([d.name, d.color]); });
-    legendItems = items;
+    const { PHAGE, TEMPERATE, PREDATOR } = window.PuyuSim;
+    const h = sim.history;
+    const items = [['n', '🥺 個体数', '#e2725b']];
+    if (h.some((p) => p.p > 0)) items.push(['p', '😔 持続菌', '#8a6d3b']);
+    if (h.some((p) => p.ph > 0.5)) items.push(['ph', '🕷️ ファージ', PHAGE.color]);
+    if (h.some((p) => p.pt > 0.5)) items.push(['pt', '🕸️ 溶原ファージ', TEMPERATE.color]);
+    if (h.some((p) => p.pr > 0.5)) items.push(['pr', '😈 捕食者', PREDATOR.color]);
+    items.push(['s', '🍬 栄養', '#6b9b6b']);
+    if (h.some((p) => p.b > 0.005)) items.push(['b', '🍽️ 副産物', '#e0892e']);
+    DRUGS.forEach((d, k) => { if (h.some((p) => p.d[k] > 0.01)) items.push([`d${k}`, `${d.icon} ${d.name}`, d.color]); });
+    lineItems = items;
+    legendItems = items.filter(([k]) => !chartHide.has(k)).map(([, name, color]) => [name.replace(/^\S+ /, ''), color]);
+    const sig = items.map(([k]) => k).join(',');
+    if (sig === linesSig) return;
+    linesSig = sig;
+    chartLinesEl.innerHTML = items.map(([k, name, color]) =>
+      `<label><input type="checkbox" data-line="${k}"${chartHide.has(k) ? '' : ' checked'}><i style="--c:${color}"></i>${name}</label>`).join('');
   }
+  chartLinesEl.addEventListener('change', (ev) => {
+    const k = ev.target.dataset.line;
+    if (!k) return;
+    if (ev.target.checked) chartHide.delete(k); else chartHide.add(k);
+    try { localStorage.setItem(LINES_KEY, JSON.stringify([...chartHide])); } catch (e) { /* 無視 */ }
+    renderLegend();
+    lastChart = 0;
+  });
 
   function updateLabels() {
     readCfg();
@@ -560,9 +683,9 @@
   }
 
   // ---------- 🧫 層（どの物質の濃さを色で見せるか） ----------
-  // 0 栄養, 1 殺🥺剤, 2 静🥺剤, 3 溶🥺剤, 4 毒, 5 分解酵素
+  // 0 栄養, 1 殺🥺剤, 2 静🥺剤, 3 溶🥺剤, 4 毒, 5 分解酵素, 6 ファージ, 7 溶原ファージ, 8 膜, 9 副産物, 10 信号, 11 捕食者
   const LAYER_KEY = 'puyuyu.layers';
-  const layers = [true, true, true, true, true, true, true];
+  const layers = new Array(12).fill(true);
   const layerBoxes = [...ui.layerMenu.querySelectorAll('[data-layer]')];
   try {
     const saved = JSON.parse(localStorage.getItem(LAYER_KEY) || 'null');
@@ -694,7 +817,7 @@
     document.querySelectorAll('[data-tab]').forEach((x) => x.classList.toggle('on', x === b));
     document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== b.dataset.tab; });
     if (b.dataset.tab === 'tree') tree.draw(sim, selected);
-    if (b.dataset.tab === 'rank') renderRanking();
+    if (b.dataset.tab === 'rank') { renderRanking(); renderRecords(); }
   }));
 
   // タブはドラッグで並び替えられる（並びはブラウザに保存）
@@ -788,7 +911,8 @@
 
   ui.tierLegend.innerHTML = TIERS.map((e, i) => `<span><b>${e}</b> ×${2 ** i}${i === TIERS.length - 1 ? '〜' : ''}</span>`).join('') +
     `<span title="休眠中は耐性の段階に関係なくこの顔"><b>${window.PuyuEmoji.PERSIST}</b> 休眠中</span>` +
-    `<span title="ファージに感染中。しばらくするとはじける"><b>${window.PuyuEmoji.INFECTED}</b> 感染中</span>`;
+    `<span title="ファージに感染中。しばらくするとはじける"><b>${window.PuyuEmoji.INFECTED}</b> 感染中</span>` +
+    `<span title="捕食者に入り込まれ、中から食べられている"><b>${window.PuyuEmoji.INVADED}</b> 被食中</span>`;
 
   // ---------- 方眼紙の増殖曲線 ----------
   // Canvas2D で画面の外に描き、WebGL のテクスチャとして方眼紙に貼る。見えていないときは描かない
@@ -803,7 +927,7 @@
     const W = 1600, H = Math.round(W * (c.y1 - c.y0) / (c.x1 - c.x0));
     window.PuyuChart.drawChart(chartCanvas, sim, {
       log: logAxis, minT: cfg.lag + cfg.td * 8, nutrientRef: cfg.nutrient,
-      size: { w: W, h: H, dpr: W / 460 }, legend: legendItems,
+      size: { w: W, h: H, dpr: W / 460 }, legend: legendItems, hide: chartHide,
     });
     renderer.setChart(chartCanvas);
   }

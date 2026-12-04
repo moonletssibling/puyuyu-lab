@@ -100,7 +100,7 @@ input[type=checkbox] { accent-color: var(--ink); }
 #dish:not(.tool-look) { cursor: crosshair; }
 .overlay { position: absolute; left: 10px; right: 10px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
 .overlay > * { pointer-events: auto; }
-.overlay.top { top: 10px; align-items: flex-start; }
+.overlay.top { top: 10px; align-items: flex-start; z-index: 3; } /* 開いたメニューが右下のモニターより上に出るように */
 .overlay.top .left { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; }
 .overlay.top .left > * { pointer-events: auto; }
 .overlay.top .right { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: none; }
@@ -265,6 +265,15 @@ details.fold > :not(summary) { margin-bottom: 8px; }
 .menu.layers i { display: inline-block; width: 16px; height: 10px; background: var(--c); }
 .menu.layers i.hatch { background: repeating-linear-gradient(45deg, var(--c) 0 3px, transparent 3px 6px); outline: 1px solid var(--c); }
 .menu.layers i.curve { height: 3px; margin: 0 0 1px; }
+.menu.layers i.emoji { background: none; font-style: normal; font-size: 9px; line-height: 10px; text-align: center; }
+.menu.layers i.film { background: linear-gradient(120deg, var(--c), color-mix(in srgb, var(--c) 45%, white) 55%, var(--c)); }
+.menu.layers i.waves { background: repeating-linear-gradient(0deg, var(--c) 0 1.5px, transparent 1.5px 4px); outline: 1px solid var(--c); }
+/* 増殖曲線の線の選択（いま描ける線だけ並ぶ） */
+.chart-lines { display: flex; flex-wrap: wrap; gap: 2px 4px; padding: 0 12px 4px 34px; max-width: 280px; }
+.menu.layers .chart-lines label { padding: 2px 4px; font-size: .72rem; gap: 4px; }
+.menu.layers .chart-lines i { width: 10px; height: 3px; }
+.chart-lines:empty { display: none; }
+.app .menu.layers { max-height: calc(100vh - 120px); overflow-y: auto; }
 .menu-foot .foot-label { font-size: .72rem; color: var(--muted); align-self: center; }
 .menu.layers i.dots { background: radial-gradient(circle, var(--c) 1.6px, transparent 2px) 0 0 / 5px 5px; outline: 1px solid var(--c); }
 .menu-foot { display: flex; gap: 6px; padding: 6px 12px 4px; border-top: 1px solid var(--line); margin-top: 4px; }
@@ -370,3 +379,37 @@ fieldset.danger select, fieldset.danger input[type=range] { accent-color: var(--
 #doseWhat button { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px; font-size: .74rem; line-height: 1.25; white-space: nowrap; }
 #doseWhat button b { font-weight: 400; font-size: 1.05rem; }
 .seg button { white-space: nowrap; }
+
+/* ---------- 🏆 記録: 実績と死因 ---------- */
+.rec-head { font-size: .8rem; margin: 14px 0 6px; font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+.rec-head:first-child { margin-top: 0; }
+.ach { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px; }
+.ach li { display: flex; gap: 6px; align-items: center; font-size: .74rem; padding: 4px 6px; border: 1px solid var(--line); color: var(--muted); }
+.ach li.on { color: var(--ink); border-color: var(--ink); background: var(--accent-soft); }
+.ach li b { font-size: 1rem; font-weight: 400; }
+.ach li span { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.ach li small { color: var(--muted); font-size: .64rem; }
+.ach li.group { grid-column: 1 / -1; border: none; padding: 6px 0 0; font-size: .68rem; letter-spacing: .08em; color: var(--muted); background: none; }
+.causes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.causes li { display: grid; grid-template-columns: 1.4em 9em 1fr auto; gap: 6px; align-items: center; font-size: .74rem; }
+.causes li.muted { display: block; color: var(--muted); }
+.causes li i { display: block; height: 6px; background: linear-gradient(90deg, var(--dead) var(--w), var(--line) var(--w)); }
+.causes li em { font-style: normal; font-family: var(--mono); }
+.about .lead { font-size: .8rem; margin: 0 0 8px; }
+.about ol { margin: 0 0 8px; padding-left: 1.3em; display: flex; flex-direction: column; gap: 5px; font-size: .78rem; }
+.about ul ul { margin-top: 4px; }
+.about .sub { font-size: .74rem; font-weight: 600; margin: 8px 0 4px; }
+/* 実績解除の知らせ */
+.toasts { position: absolute; top: 48px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; z-index: 4; }
+.toast { display: flex; gap: 10px; align-items: center; background: var(--panel); border: 1px solid var(--ink); border-left: 5px solid var(--accent); padding: 6px 14px 6px 10px; font-size: .8rem; box-shadow: 0 3px 10px rgba(0,0,0,.12); animation: toast-in .25s ease-out; transition: opacity .5s, transform .5s; white-space: nowrap; }
+.toast b { font-size: 1.4rem; font-weight: 400; }
+.toast span { display: flex; flex-direction: column; line-height: 1.2; font-weight: 600; }
+.toast small { font-size: .62rem; color: var(--muted); font-weight: 400; letter-spacing: .08em; }
+.toast em { font-style: normal; font-size: .66rem; color: var(--muted); font-weight: 400; }
+.toast.out { opacity: 0; transform: translateY(-6px); }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+.app.drawer-open .toasts { left: calc((100% - var(--drawer-w) - 20px) / 2); }
+@media (max-width: 900px) and (orientation: portrait) {
+  .app .menu.layers { max-height: calc(100vh - 250px); }
+  .menu.layers label { padding: 2px 12px; }
+}
