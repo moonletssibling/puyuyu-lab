@@ -558,7 +558,7 @@
     // 死因
     const deathNames = {
       kill: ['消毒済み', '殺🥺剤'], lyse: ['溶けちゃった', '溶🥺剤'], tox: ['排他主義', 'ほかの勢力の毒'], starve: ['大飢饉', '飢え'],
-      phage: ['未知との遭遇', 'ファージ'], temp: ['始まり', '溶原ファージ'], wake: ['Wake-up call', '溶原ファージの目覚め'],
+      phage: ['未知との遭遇', 'ファージ'], temp: ['始まり', '溶原ファージ'], wake: ['Wake-up call', '溶原ファージの覚醒'],
       pred: ['プレデターX', '捕食者'], mutant: ['尊い犠牲', '有害な変異'],
     };
     for (const k of Object.keys(DEATH_CAUSES)) {
