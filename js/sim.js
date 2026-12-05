@@ -224,7 +224,7 @@
     starve: { icon: '🍂', name: '飢え' },
     phage: { icon: '🕷️', name: 'ファージ' },
     temp: { icon: '🕸️', name: '溶原ファージ' },
-    wake: { icon: '💣', name: '眠っていたファージの目覚め' },
+    wake: { icon: '💣', name: '溶原ファージの目覚め' },
     pred: { icon: '😈', name: '捕食者' },
     mutant: { icon: '🎲', name: '有害な変異' },
   };
